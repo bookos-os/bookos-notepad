@@ -14,11 +14,13 @@ impl Vista {
             .origen
             .ruta()
             .map(std::path::Path::to_path_buf);
+        let t = self.textos;
         let tarea = cx.background_executor().spawn(async move {
             archivos::elegir(
                 if guardar { "save" } else { "open" },
                 nombre.as_deref(),
                 imagen,
+                t,
             )
         });
         cx.spawn_in(w, async move |this, cx| {
@@ -77,8 +79,9 @@ impl Vista {
             self.activar(i, w, cx);
             return;
         }
+        let t = self.textos;
         let tarea = cx.background_executor().spawn(async move {
-            let leido = archivos::leer(&ruta, codificacion.as_deref());
+            let leido = archivos::leer(&ruta, codificacion.as_deref(), t);
             (ruta, leido)
         });
         cx.spawn_in(w, async move |this, cx| {
@@ -219,7 +222,7 @@ impl Vista {
             else {
                 unreachable!("un texto pertenece a un archivo")
             };
-            archivos::escribir(&ruta, e.texto(), codificacion, *eol)
+            archivos::escribir(&ruta, e.texto(), codificacion, *eol, self.textos)
         };
         match resultado {
             Ok(fecha) => {
@@ -286,11 +289,17 @@ impl Vista {
             } => {
                 let actual = std::fs::metadata(ruta).and_then(|m| m.modified());
                 if !forzar && actual.as_ref().ok() != fecha.as_ref() {
-                    self.avisar("El archivo cambió o desapareció del disco. Revisa los cambios antes de sobrescribirlo.",true,cx);
+                    self.avisar(self.textos.t("archivo.cambiadoSobrescribir"), true, cx);
                     self.dialogo = Some(Dialogo::Sobrescribir(id));
                     return false;
                 }
-                archivos::escribir(ruta, p.editor.read(cx).texto(), codificacion, *eol)
+                archivos::escribir(
+                    ruta,
+                    p.editor.read(cx).texto(),
+                    codificacion,
+                    *eol,
+                    self.textos,
+                )
             }
             Origen::Archivo { ruta: None, .. } => return false,
         };
@@ -412,17 +421,19 @@ impl Vista {
             match std::fs::metadata(&*ruta).and_then(|m| m.modified()) {
                 Ok(actual) if Some(actual) != *fecha => {
                     if p.sucia {
-                        self.avisar(
-                            "El archivo cambió en disco y tienes cambios pendientes",
-                            true,
-                            cx,
-                        );
+                        self.avisar(self.textos.t("archivo.cambiadoPendiente"), true, cx);
                     } else {
                         self.dialogo = Some(Dialogo::Recargar(p.id, actual));
                         cx.notify();
                     }
                 }
-                Err(e) => self.avisar(format!("No se pudo comprobar el archivo: {e}"), true, cx),
+                Err(e) => self.avisar(
+                    self.textos
+                        .t("err.comprobar")
+                        .replace("{motivo}", &e.to_string()),
+                    true,
+                    cx,
+                ),
                 _ => {}
             }
         }
@@ -439,7 +450,7 @@ impl Vista {
         else {
             return;
         };
-        match archivos::leer(ruta, codificacion) {
+        match archivos::leer(ruta, codificacion, self.textos) {
             Ok(a) => {
                 self.pestanas[i].editor.update(cx, |e, cx| {
                     e.cargar(Documento::Texto(Texto::nuevo(a.texto)), cx)

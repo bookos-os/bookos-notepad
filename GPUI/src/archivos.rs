@@ -1,3 +1,4 @@
+use crate::textos::Textos;
 use std::{
     fs,
     io::{Read, Write},
@@ -37,11 +38,11 @@ pub struct Archivo {
     pub eol: FinLinea,
     pub fecha: SystemTime,
 }
-pub fn leer(ruta: &Path, forzada: Option<&str>) -> Result<Archivo, String> {
+pub fn leer(ruta: &Path, forzada: Option<&str>, t: Textos) -> Result<Archivo, String> {
     let mut fichero = fs::File::open(ruta).map_err(|e| format!("{}: {e}", ruta.display()))?;
     let meta = fichero.metadata().map_err(|e| e.to_string())?;
     if meta.len() > LIMITE {
-        return Err("Archivo demasiado grande. Límite: 600 MB".into());
+        return Err(t.t("err.grande"));
     }
     let mut bytes = Vec::with_capacity(meta.len() as usize);
     (&mut fichero)
@@ -49,9 +50,9 @@ pub fn leer(ruta: &Path, forzada: Option<&str>) -> Result<Archivo, String> {
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
     if bytes.len() as u64 > LIMITE {
-        return Err("Archivo demasiado grande. Límite: 600 MB".into());
+        return Err(t.t("err.grande"));
     }
-    let (mut texto, codificacion) = decodificar(bytes, forzada)?;
+    let (mut texto, codificacion) = decodificar(bytes, forzada, t)?;
     let eol = if texto.contains("\r\n") {
         FinLinea::Crlf
     } else {
@@ -67,7 +68,11 @@ pub fn leer(ruta: &Path, forzada: Option<&str>) -> Result<Archivo, String> {
         fecha: meta.modified().map_err(|e| e.to_string())?,
     })
 }
-fn decodificar(mut bytes: Vec<u8>, forzada: Option<&str>) -> Result<(String, String), String> {
+fn decodificar(
+    mut bytes: Vec<u8>,
+    forzada: Option<&str>,
+    t: Textos,
+) -> Result<(String, String), String> {
     let detectada = if bytes.starts_with(&[0xef, 0xbb, 0xbf]) {
         "utf-8-bom"
     } else if bytes.starts_with(&[0xff, 0xfe]) {
@@ -85,7 +90,8 @@ fn decodificar(mut bytes: Vec<u8>, forzada: Option<&str>) -> Result<(String, Str
             if bytes.starts_with(&[0xef, 0xbb, 0xbf]) {
                 bytes.drain(..3);
             }
-            String::from_utf8(bytes).map_err(|e| format!("UTF-8 inválido: {e}"))?
+            String::from_utf8(bytes)
+                .map_err(|e| t.t("err.utf8").replace("{motivo}", &e.to_string()))?
         }
         "utf-16le" | "utf-16be" => {
             let datos = if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
@@ -94,7 +100,7 @@ fn decodificar(mut bytes: Vec<u8>, forzada: Option<&str>) -> Result<(String, Str
                 &bytes
             };
             if datos.len() % 2 != 0 {
-                return Err("UTF-16 con un byte incompleto".into());
+                return Err(t.t("err.utf16"));
             }
             let unidades = datos.as_chunks::<2>().0.iter().map(|c| {
                 if codificacion == "utf-16le" {
@@ -118,7 +124,11 @@ fn decodificar(mut bytes: Vec<u8>, forzada: Option<&str>) -> Result<(String, Str
                 }
             })
             .collect(),
-        _ => return Err(format!("Codificación desconocida: {codificacion}")),
+        _ => {
+            return Err(t
+                .t("err.codificacion")
+                .replace("{codificacion}", codificacion));
+        }
     };
     Ok((texto, codificacion.into()))
 }
@@ -127,6 +137,7 @@ pub fn escribir(
     texto: &str,
     codificacion: &str,
     eol: FinLinea,
+    t: Textos,
 ) -> Result<SystemTime, String> {
     let normalizado;
     let texto = if texto.contains('\r') {
@@ -174,11 +185,17 @@ pub fn escribir(
                     u8::try_from(c as u32).ok()
                 };
                 bytes.push(byte.ok_or_else(|| {
-                    format!("«{c}» no cabe en {codificacion}; guarda como UTF-8")
+                    t.t("err.noCabe")
+                        .replace("{c}", &c.to_string())
+                        .replace("{codificacion}", codificacion)
                 })?);
             }
         }
-        _ => return Err(format!("Codificación desconocida: {codificacion}")),
+        _ => {
+            return Err(t
+                .t("err.codificacion")
+                .replace("{codificacion}", codificacion));
+        }
     }
     escribir_bytes(ruta, &bytes)
 }
@@ -214,7 +231,12 @@ pub fn escribir_bytes(ruta: &Path, bytes: &[u8]) -> Result<SystemTime, String> {
     }
     resultado.map_err(|e| format!("{}: {e}", ruta.display()))
 }
-pub fn elegir(modo: &str, nombre: Option<&Path>, imagenes: bool) -> Result<Vec<PathBuf>, String> {
+pub fn elegir(
+    modo: &str,
+    nombre: Option<&Path>,
+    imagenes: bool,
+    t: Textos,
+) -> Result<Vec<PathBuf>, String> {
     let salida = std::env::temp_dir().join(format!(
         "notepad-pick-{}-{}.txt",
         std::process::id(),
@@ -248,7 +270,7 @@ pub fn elegir(modo: &str, nombre: Option<&Path>, imagenes: bool) -> Result<Vec<P
     }
     let estado = orden
         .status()
-        .map_err(|e| format!("No se pudo abrir bookos-explorer: {e}"))?;
+        .map_err(|e| t.t("err.explorador").replace("{motivo}", &e.to_string()))?;
     let rutas = match fs::read_to_string(&salida) {
         Ok(s) => s.lines().map(PathBuf::from).collect(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -263,13 +285,16 @@ pub fn elegir(modo: &str, nombre: Option<&Path>, imagenes: bool) -> Result<Vec<P
         );
     }
     if !estado.success() {
-        return Err("El selector de archivos terminó con error".into());
+        return Err(t.t("err.selector"));
     }
     Ok(rutas)
 }
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    fn es() -> Textos {
+        Textos::cargar("es")
+    }
     fn ruta(nombre: &str) -> PathBuf {
         std::env::temp_dir().join(format!("notepad-{}-{nombre}", std::process::id()))
     }
@@ -282,8 +307,9 @@ mod pruebas {
             } else {
                 "España\nsegunda"
             };
-            escribir(&ruta, texto, codificacion, FinLinea::Crlf).expect("temporal escribible");
-            let leido = leer(&ruta, Some(codificacion)).expect("codificación válida");
+            escribir(&ruta, texto, codificacion, FinLinea::Crlf, es())
+                .expect("temporal escribible");
+            let leido = leer(&ruta, Some(codificacion), es()).expect("codificación válida");
             assert_eq!(leido.texto, texto);
             assert_eq!(leido.eol, FinLinea::Crlf);
             assert!(
@@ -303,14 +329,14 @@ mod pruebas {
         let ruta = ruta("grande");
         let fichero = fs::File::create(&ruta).expect("temporal");
         fichero.set_len(LIMITE + 1).expect("fichero disperso");
-        assert!(leer(&ruta, None).is_err());
+        assert!(leer(&ruta, None, es()).is_err());
         fs::remove_file(ruta).expect("temporal");
     }
     #[test]
     fn no_sustituye_caracteres_ni_trunca_el_original() {
         let ruta = ruta("protegido");
         fs::write(&ruta, b"original").expect("temporal");
-        assert!(escribir(&ruta, "𝄞", "latin-1", FinLinea::Lf).is_err());
+        assert!(escribir(&ruta, "𝄞", "latin-1", FinLinea::Lf, es()).is_err());
         assert_eq!(fs::read(&ruta).expect("original"), b"original");
         fs::remove_file(ruta).expect("temporal");
     }
@@ -318,7 +344,7 @@ mod pruebas {
     fn normaliza_retorno_suelto() {
         let ruta = ruta("retorno");
         fs::write(&ruta, b"a\rb\r\nc").expect("temporal");
-        assert_eq!(leer(&ruta, None).expect("texto").texto, "a\nb\nc");
+        assert_eq!(leer(&ruta, None, es()).expect("texto").texto, "a\nb\nc");
         fs::remove_file(ruta).expect("temporal");
     }
 }

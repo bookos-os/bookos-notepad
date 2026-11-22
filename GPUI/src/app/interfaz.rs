@@ -13,7 +13,7 @@ pub(super) fn boton(
         .id(id)
         .px(px(9.))
         .py(px(6.))
-        .rounded(px(8.))
+        .rounded(px(10.))
         .text_size(px(13.))
         .cursor_pointer()
         .hover({
@@ -578,9 +578,12 @@ impl Vista {
                             .font_weight(FontWeight::BOLD)
                             .when(id == "color", |d| d.border_b_2().border_color(tm.blue))
                             .when(id == "background", |d| {
+                                // Negro y no `tm.tx`: en oscuro `tx` es blanco y sobre
+                                // `--yellow` da 1,4–1,5:1. Negro mide 13,9:1 (#FFCC00) y
+                                // 14,9:1 (#FFD60A).
                                 d.px(px(4.))
-                                    .rounded(px(4.))
-                                    .bg(rgb(0xffff00))
+                                    .rounded(px(6.))
+                                    .bg(tm.yellow)
                                     .text_color(black())
                             })
                             .child(etiqueta),
