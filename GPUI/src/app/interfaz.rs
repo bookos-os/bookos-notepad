@@ -4,6 +4,43 @@ use bookos_ui::{
     icono,
 };
 
+pub(super) fn control_tactil(tm: &Tema, control: Stateful<Div>) -> Stateful<Div> {
+    let tm = *tm;
+    control
+        .tab_index(0)
+        .min_h(px(44.))
+        .min_w(px(44.))
+        .border_2()
+        .border_color(transparent_black())
+        .focus_visible(move |s| s.border_color(tm.tx))
+        .active(|s| s.opacity(0.9))
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .justify_center()
+}
+
+struct EtiquetaIcono(String, Tema);
+
+impl Render for EtiquetaIcono {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .bg(self.1.card)
+            .text_color(self.1.tx)
+            .rounded(px(8.))
+            .border_1()
+            .border_color(self.1.brd)
+            .px(px(8.))
+            .py(px(4.))
+            .text_size(px(13.))
+            .child(self.0.clone())
+    }
+}
+
+pub(super) fn pista(control: Stateful<Div>, etiqueta: String, tm: Tema) -> Stateful<Div> {
+    control.tooltip(move |_, cx| cx.new(|_| EtiquetaIcono(etiqueta.clone(), tm)).into())
+}
+
 pub(super) fn boton(
     tm: &Tema,
     id: impl Into<ElementId>,
@@ -43,34 +80,43 @@ fn titulo(p: &Pestana, cx: &App) -> String {
     }
 }
 impl Vista {
-    fn barra_ventana(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn barra_ventana(&self, maximizada: bool, cx: &mut Context<Self>) -> AnyElement {
         let tm = self.tema;
         let mut controles = div()
             .flex()
             .gap(px(4.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        for (id, svg) in [
-            ("minimizar", "minimize"),
-            ("maximizar", "maximize"),
-            ("cerrar", "close"),
+        let tinta = bookos_ui::tema::mezclar(tm.tx, tm.win, 0.78);
+        let placa = tm.tx.opacity(if tm.oscuro { 0.17 } else { 0.14 });
+        for (id, svg, etiqueta) in [
+            ("minimizar", "ventana-minimizar", "wm.minimize"),
+            if maximizada {
+                ("maximizar", "ventana-restaurar", "wm.restore")
+            } else {
+                ("maximizar", "ventana-maximizar", "wm.maximize")
+            },
+            ("cerrar", "ventana-cerrar", "wm.close"),
         ] {
-            controles = controles.child(
-                div()
-                    .id(id)
-                    .w(px(30.))
-                    .h(px(26.))
+            let cerrar = id == "cerrar";
+            controles = controles.child(pista(
+                control_tactil(&tm, div().id(id))
+                    .group(id)
+                    .size(px(44.))
                     .rounded(px(6.))
-                    .bg(tm.sbg)
-                    .opacity(0.7)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .hover(move |s| {
-                        s.opacity(1.)
-                            .bg(if id == "cerrar" { tm.red } else { tm.act })
-                    })
-                    .child(icono(svg, 16., tm.tx))
+                    // La placa de 28 px deja el objetivo táctil de 44 px sin competir con la barra de edición.
+                    .child(
+                        div()
+                            .id("placa")
+                            .size(px(28.))
+                            .rounded(px(6.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .group_hover(id, move |s| s.bg(if cerrar { tm.red } else { placa }))
+                            .child(icono(svg, 14., tinta).group_hover(id, move |s| {
+                                s.text_color(if cerrar { black() } else { tm.tx })
+                            })),
+                    )
                     .on_click(cx.listener(move |this, _, w, cx| match id {
                         "minimizar" => w.minimize_window(),
                         "maximizar" => w.zoom_window(),
@@ -85,13 +131,15 @@ impl Vista {
                             }
                         }
                     })),
-            );
+                self.textos.t(etiqueta),
+                tm,
+            ));
         }
         div()
             .id("barra-titulo")
-            .h(px(36.))
+            .h(px(44.))
             .flex_none()
-            .pr(px(8.))
+            .pr(px(6.))
             .flex()
             .items_center()
             .justify_end()
@@ -109,136 +157,172 @@ impl Vista {
         &self,
         id: &'static str,
         svg: &'static str,
+        etiqueta: &'static str,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let tm = self.tema;
-        div()
-            .id(id)
-            .size(px(38.))
-            .flex_none()
-            .rounded(px(14.))
-            .bg(tm.card)
-            .shadow(tm.sombra_reposo())
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer()
-            .hover(move |s| s.bg(bookos_ui::tema::mezclar(tm.card, tm.tx, 0.88)))
-            .child(icono(svg, 18., tm.tx))
-            .on_click(cx.listener(move |this, _, w, cx| match id {
-                "alternar-lista" => {
-                    this.estado.settings.lista_oculta = !this.estado.settings.lista_oculta;
-                    this.persistir(cx);
-                }
-                "insertar-imagen" => this.elegir(false, true, w, cx),
-                "tasks" => {
-                    let editor = &this.pestanas[this.activa].editor;
-                    editor.update(cx, |e, cx| e.bloque_formato("tasks", cx));
-                    w.focus(&editor.focus_handle(cx), cx);
-                }
-                "borrar-nota" => {
-                    if let Origen::Nota(ruta) = &this.pestanas[this.activa].origen {
-                        this.dialogo = Some(Dialogo::Borrar(ruta.clone()));
-                        cx.notify();
-                    }
-                }
-                _ => this.accion(id, w, cx),
-            }))
+        let texto = self.textos.t(etiqueta);
+        let es_regreso = id == "volver";
+        pista(
+            control_tactil(&tm, div().id(id))
+                .h(px(44.))
+                .when(es_regreso, |d| d.px(px(8.)).gap(px(4.)).text_size(px(13.)))
+                .when(!es_regreso, |d| d.w(px(44.)))
+                .flex_none()
+                .rounded(px(12.))
+                .bg(tm.card)
+                .hover(move |s| s.bg(tm.hov))
+                .child(icono(svg, 18., tm.tx))
+                .when(es_regreso, |d| d.child(texto.clone()))
+                .on_click(
+                    cx.listener(move |this, evento: &ClickEvent, w, cx| match id {
+                        "alternar-lista" => {
+                            // Dar foco a un campo durante un toque abre el teclado de BookOS.
+                            let foco = if evento.is_keyboard() {
+                                this.buscador.focus_handle(cx)
+                            } else {
+                                this.foco_lista.clone()
+                            };
+                            if w.viewport_size().width >= ANCHO_LISTA_LATERAL {
+                                this.estado.settings.lista_oculta =
+                                    !this.estado.settings.lista_oculta;
+                                if this.estado.settings.lista_oculta {
+                                    this.activar(this.activa, w, cx);
+                                } else {
+                                    w.focus(&foco, cx);
+                                }
+                                this.persistir(cx);
+                            } else {
+                                this.lista_compacta = true;
+                                w.focus(&foco, cx);
+                                cx.notify();
+                            }
+                        }
+                        "volver" => {
+                            this.activar(this.activa, w, cx);
+                            if !evento.is_keyboard() {
+                                w.focus(&this.foco, cx);
+                            }
+                        }
+                        "insertar-imagen" => this.elegir(false, true, w, cx),
+                        "tasks" => {
+                            let editor = &this.pestanas[this.activa].editor;
+                            editor.update(cx, |e, cx| e.bloque_formato("tasks", cx));
+                            w.focus(&editor.focus_handle(cx), cx);
+                        }
+                        "borrar-nota" => {
+                            if let Origen::Nota(ruta) = &this.pestanas[this.activa].origen {
+                                this.dialogo = Some(Dialogo::Borrar(ruta.clone()));
+                                cx.notify();
+                            }
+                        }
+                        _ => this.accion(id, w, cx),
+                    }),
+                ),
+            texto,
+            tm,
+        )
     }
-    fn barra(&self, amplia: bool, cx: &mut Context<Self>) -> AnyElement {
+
+    fn barra(&self, amplia: bool, lista: bool, cx: &mut Context<Self>) -> AnyElement {
         let tm = self.tema;
         let t = self.textos;
         let nota = matches!(self.pestanas[self.activa].origen, Origen::Nota(_));
-        let mut acciones = div().flex().items_center().gap(px(8.)).flex_none();
-        if !self.ajustes {
-            if nota {
-                acciones = acciones
-                    .child(self.boton_icono("insertar-imagen", "imagen-btn", cx))
-                    .child(self.boton_icono("tasks", "tareas-btn", cx));
-            } else {
-                acciones = acciones
-                    .child(self.boton_icono("save", "save-btn", cx))
-                    .child(self.boton_icono("preview", "preview-btn", cx));
-            }
-        }
-        acciones = acciones
-            .child(self.boton_icono("open-file", "open-btn", cx))
-            .child(self.boton_icono("settings", "settings-btn", cx))
-            .child(
-                div()
-                    .id("new-tab")
-                    .h(px(38.))
-                    .px(px(12.))
-                    .rounded(px(14.))
-                    .bg(tm.blue)
-                    .text_color(tm.on_accent)
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(bookos_ui::tema::mezclar(tm.blue, tm.on_accent, 0.88)))
-                    .child(icono("new-btn", 18., tm.on_accent))
-                    .child(t.t("notas.nueva"))
-                    .on_click(cx.listener(|this, _, w, cx| this.nueva_nota(w, cx))),
-            );
-        div()
-            .id("cabecera")
-            .h(px(56.))
-            .flex_none()
+        let volver = self.ajustes || lista;
+        let cabecera = div()
             .flex()
+            .when(amplia, |d| d.flex_1())
+            .when(!amplia, |d| d.w_full().flex_none())
+            .min_w_0()
             .items_center()
-            .gap(px(10.))
-            .when(amplia, |d| {
-                d.child(self.boton_icono("alternar-lista", "lista-btn", cx))
+            .gap(px(8.))
+            .child(if volver {
+                self.boton_icono("volver", "chevron-izquierda", "nav.volver", cx)
+            } else {
+                self.boton_icono(
+                    "alternar-lista",
+                    "lista",
+                    if amplia { "tb.lista" } else { "nav.notas" },
+                    cx,
+                )
             })
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .flex()
-                    .items_baseline()
-                    .gap(px(10.))
+                    .truncate()
+                    .text_size(px(22.))
+                    .font_weight(FontWeight::BOLD)
+                    .child(if self.ajustes {
+                        t.t("settings")
+                    } else if lista || nota {
+                        t.t("notas.titulo")
+                    } else {
+                        titulo(&self.pestanas[self.activa], cx)
+                    }),
+            );
+
+        let mut acciones = div()
+            .flex()
+            .flex_none()
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.));
+        if !lista {
+            if nota {
+                acciones = acciones
+                    .child(self.boton_icono("insertar-imagen", "foto-mas", "notas.imagen", cx))
+                    .child(self.boton_icono("tasks", "lista-tareas", "notas.tareas", cx))
                     .child(
-                        div()
-                            .truncate()
-                            .text_size(px(22.))
-                            .font_weight(FontWeight::BOLD)
-                            .child(if self.ajustes {
-                                t.t("settings")
-                            } else if nota {
-                                t.t("notas.titulo")
-                            } else {
-                                titulo(&self.pestanas[self.activa], cx)
-                            }),
-                    )
-                    .when(
-                        amplia && nota && !self.ajustes && self.error_notas.is_none(),
-                        |d| {
-                            d.child(div().text_size(px(12.)).text_color(tm.tx2).child(format!(
-                                "{} {}",
-                                self.notas.len(),
-                                t.elegir(
-                                    if self.notas.len() == 1 {
-                                        "nota"
-                                    } else {
-                                        "notas"
-                                    },
-                                    if self.notas.len() == 1 {
-                                        "note"
-                                    } else {
-                                        "notes"
-                                    }
-                                )
-                            )))
-                        },
-                    ),
-            )
-            .child(acciones)
+                        control_tactil(&tm, div().id("draw"))
+                            .rounded(px(12.))
+                            .bg(tm.card)
+                            .px(px(10.))
+                            .gap(px(6.))
+                            .text_size(px(14.))
+                            .hover(move |s| s.bg(tm.hov))
+                            .child(icono("pincel", 18., tm.tx))
+                            .child(t.t("dibujo.titulo"))
+                            .on_click(cx.listener(|this, _, w, cx| this.abrir_dibujo(w, cx))),
+                    );
+            } else {
+                acciones = acciones
+                    .child(self.boton_icono("save", "guardar", "tb.save", cx))
+                    .child(self.boton_icono("preview", "ojo", "tb.preview", cx));
+            }
+        }
+        acciones = acciones
+            .child(self.boton_icono("open-file", "carpeta-abierta", "tb.open", cx))
+            .child(self.boton_icono("new-tab-alt", "documento-texto", "nav.nuevoArchivo", cx))
+            .child(self.boton_icono("settings", "engranaje", "tb.settings", cx))
+            .child(
+                control_tactil(&tm, div().id("new-tab"))
+                    .px(px(10.))
+                    .rounded(px(12.))
+                    .bg(tm.blue)
+                    .text_color(tm.on_accent)
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .gap(px(6.))
+                    .hover(move |s| s.opacity(0.9))
+                    .child(icono("mas", 18., tm.on_accent))
+                    .child(t.t("notas.nueva"))
+                    .on_click(cx.listener(|this, _, w, cx| this.nueva_nota(w, cx))),
+            );
+        div()
+            .id("cabecera")
+            .flex_none()
+            .flex()
+            .gap(px(8.))
+            .pb(px(10.))
+            .when(amplia, |d| d.items_center())
+            .when(!amplia, |d| d.flex_col())
+            .child(cabecera)
+            .when(!self.ajustes, |d| d.child(acciones))
             .into_any_element()
     }
-    fn lista_notas(&self, cx: &mut Context<Self>) -> AnyElement {
+
+    fn lista_notas(&self, amplia: bool, cx: &mut Context<Self>) -> AnyElement {
         let tm = self.tema;
         let t = self.textos;
         let filtro = self.buscador.read(cx).texto().to_lowercase();
@@ -266,74 +350,80 @@ impl Vista {
             let (titulo, extracto) = notas::resumen(&n.nota);
             let miniatura = self.miniaturas.get(&n.ruta);
             filas.push(
-                div()
-                    .id(("nota", i))
-                    .min_h(px(56.))
-                    .mb(px(2.))
-                    .px(px(12.))
-                    .py(px(8.))
-                    .rounded(px(14.))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .cursor_pointer()
-                    .when(activa == Some(n.ruta.as_path()), |d| {
-                        d.bg(tm.blue.opacity(0.10))
-                    })
-                    .hover(move |s| s.bg(tm.hov))
-                    .on_click(cx.listener(move |this, _, w, cx| this.abrir_nota(i, w, cx)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(14.))
-                                    .font_weight(if activa == Some(n.ruta.as_path()) {
-                                        FontWeight::SEMIBOLD
-                                    } else {
-                                        FontWeight::MEDIUM
-                                    })
-                                    .child(titulo),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .gap(px(6.))
-                                    .text_size(px(11.5))
-                                    .text_color(tm.tx2)
-                                    .child(
-                                        div()
-                                            .flex_none()
-                                            .text_color(tm.tx)
-                                            .child(crate::fechas::corta(n.fecha)),
-                                    )
-                                    .child(div().min_w_0().truncate().child(extracto)),
-                            ),
-                    )
-                    .when_some(miniatura, |d, imagen| {
-                        d.child(
+                control_tactil(
+                    &tm,
+                    div().id(std::sync::Arc::<std::path::Path>::from(n.ruta.as_path())),
+                )
+                .min_h(px(56.))
+                .mb(px(2.))
+                .px(px(12.))
+                .py(px(8.))
+                .rounded(px(14.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .cursor_pointer()
+                .when(activa == Some(n.ruta.as_path()), |d| {
+                    d.bg(tm.blue.opacity(0.10))
+                })
+                .hover(move |s| s.bg(tm.hov))
+                .on_click(cx.listener(move |this, evento: &ClickEvent, w, cx| {
+                    if Arrastre::permite_click(&this.arrastre_lista, evento) {
+                        this.abrir_nota(i, w, cx);
+                    }
+                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
                             div()
-                                .size(px(40.))
-                                .flex_none()
-                                .rounded(px(8.))
-                                .overflow_hidden()
-                                .child(img(imagen.clone()).size_full().rounded(px(8.))),
+                                .truncate()
+                                .text_size(px(14.))
+                                .font_weight(if activa == Some(n.ruta.as_path()) {
+                                    FontWeight::SEMIBOLD
+                                } else {
+                                    FontWeight::MEDIUM
+                                })
+                                .child(titulo),
                         )
-                    })
-                    .into_any_element(),
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(6.))
+                                .text_size(px(11.5))
+                                .text_color(tm.tx2)
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .text_color(tm.tx)
+                                        .child(crate::fechas::corta(n.fecha)),
+                                )
+                                .child(div().min_w_0().truncate().child(extracto)),
+                        ),
+                )
+                .when_some(miniatura, |d, imagen| {
+                    d.child(
+                        div()
+                            .size(px(40.))
+                            .flex_none()
+                            .rounded(px(8.))
+                            .overflow_hidden()
+                            .child(img(imagen.clone()).size_full().rounded(px(8.))),
+                    )
+                })
+                .into_any_element(),
             );
         }
         let vacia = filas.is_empty();
         div()
             .id("notas")
-            .w(px(264.))
-            .h_full()
-            .flex_none()
+            .track_focus(&self.foco_lista)
+            .when(amplia, |d| d.w(px(264.)).h_full().flex_none())
+            .when(!amplia, |d| d.flex_1().min_h_0())
             .p(px(8.))
             .pt(px(10.))
             .bg(tm.card)
@@ -343,7 +433,7 @@ impl Vista {
             .flex_col()
             .child(
                 div()
-                    .h(px(36.))
+                    .min_h(px(44.))
                     .mx(px(4.))
                     .px(px(12.))
                     .gap(px(8.))
@@ -354,7 +444,7 @@ impl Vista {
                     .items_center()
                     .text_size(px(13.))
                     .child(icono("buscar", 16., tm.tx2))
-                    .child(div().flex_1().min_w_0().child(self.buscador.clone())),
+                    .child(div().flex().flex_1().min_w_0().child(self.buscador.clone())),
             )
             .when(self.cargando_notas, |d| {
                 d.child(
@@ -401,6 +491,26 @@ impl Vista {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .track_scroll(&self.scroll_notas)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, evento: &MouseDownEvent, _, _| {
+                            this.arrastre_lista = Some(Arrastre::EnEspera {
+                                inicio: evento.position.y,
+                                offset: this.scroll_notas.offset().y,
+                            });
+                        }),
+                    )
+                    .on_mouse_move(cx.listener(|this, evento: &MouseMoveEvent, _, cx| {
+                        if evento.pressed_button == Some(MouseButton::Left)
+                            && let Some(arrastre) = &mut this.arrastre_lista
+                            && let Some(y) = arrastre
+                                .desplazar(evento.position.y, this.scroll_notas.max_offset().y)
+                        {
+                            this.scroll_notas.set_offset(point(px(0.), y));
+                            cx.notify();
+                        }
+                    }))
                     .pb(px(10.))
                     .children(filas),
             )
@@ -408,61 +518,88 @@ impl Vista {
     }
     fn pestanas(&self, cx: &mut Context<Self>) -> AnyElement {
         let tm = self.tema;
+        let t = self.textos;
         div()
             .id("pestanas")
             .flex()
-            .flex_shrink_0()
-            .h(px(34.))
+            .flex_none()
             .mb(px(10.))
             .p(px(3.))
-            .gap(px(2.))
+            .gap(px(4.))
             .bg(tm.card)
             .rounded(px(14.))
             .overflow_x_scroll()
-            .children(
-                self.pestanas
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, p)| matches!(p.origen, Origen::Archivo { .. }))
-                    .map(|(i, p)| {
-                        div()
-                            .id(("pestana", p.id))
-                            .flex_none()
-                            .w(px(200.))
-                            .h(px(28.))
-                            .rounded(px(10.))
-                            .px(px(10.))
-                            .flex()
-                            .gap(px(8.))
-                            .items_center()
-                            .cursor_pointer()
-                            .when(i == self.activa, |d| d.bg(tm.blue).text_color(tm.on_accent))
-                            .hover(move |s| s.bg(tm.hov))
-                            .on_click(cx.listener(move |this, _, w, cx| this.activar(i, w, cx)))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(12.))
-                                    .child(format!(
-                                        "{}{}",
-                                        if p.sucia { "● " } else { "" },
-                                        titulo(p, cx)
-                                    )),
-                            )
-                            .child(
-                                boton(&tm, ("cerrar-pestana", p.id), "×").on_click(cx.listener(
-                                    move |this, _, w, cx| {
-                                        cx.stop_propagation();
-                                        this.pedir_cerrar(i, w, cx);
-                                    },
-                                )),
-                            )
-                    }),
+            .track_scroll(&self.scroll_pestanas)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, evento: &MouseDownEvent, _, _| {
+                    this.arrastre_pestanas = Some(Arrastre::EnEspera {
+                        inicio: evento.position.x,
+                        offset: this.scroll_pestanas.offset().x,
+                    });
+                }),
             )
+            .on_mouse_move(cx.listener(|this, evento: &MouseMoveEvent, _, cx| {
+                if evento.pressed_button == Some(MouseButton::Left)
+                    && let Some(arrastre) = &mut this.arrastre_pestanas
+                    && let Some(x) =
+                        arrastre.desplazar(evento.position.x, this.scroll_pestanas.max_offset().x)
+                {
+                    this.scroll_pestanas.set_offset(point(x, px(0.)));
+                    cx.notify();
+                }
+            }))
+            .children(self.pestanas.iter().enumerate().map(|(i, p)| {
+                let nombre = titulo(p, cx);
+                let activa = i == self.activa;
+                div()
+                    .flex()
+                    .flex_none()
+                    .w(px(186.))
+                    .gap(px(2.))
+                    .rounded(px(12.))
+                    .when(activa, |d| d.bg(tm.blue.opacity(0.10)))
+                    .child(pista(
+                        control_tactil(&tm, div().id(("pestana", p.id)))
+                            .flex_1()
+                            .justify_start()
+                            .px(px(6.))
+                            .gap(px(4.))
+                            .rounded(px(12.))
+                            .text_size(px(13.))
+                            .when(activa, |d| d.font_weight(FontWeight::BOLD))
+                            .hover(move |s| s.bg(tm.hov))
+                            .child(div().truncate().child(nombre.clone()))
+                            .when(p.sucia, |d| d.child(icono("editar", 12., tm.tx)))
+                            .on_click(cx.listener(move |this, evento: &ClickEvent, w, cx| {
+                                if Arrastre::permite_click(&this.arrastre_pestanas, evento) {
+                                    this.activar(i, w, cx);
+                                }
+                            })),
+                        if p.sucia {
+                            format!("{nombre} · {}", t.t("nav.sinGuardar"))
+                        } else {
+                            nombre
+                        },
+                        tm,
+                    ))
+                    .child(pista(
+                        control_tactil(&tm, div().id(("cerrar-pestana", p.id)))
+                            .rounded(px(12.))
+                            .hover(move |s| s.bg(tm.hov))
+                            .child(icono("cerrar", 14., tm.tx))
+                            .on_click(cx.listener(move |this, evento: &ClickEvent, w, cx| {
+                                if Arrastre::permite_click(&this.arrastre_pestanas, evento) {
+                                    this.pedir_cerrar(i, w, cx);
+                                }
+                            })),
+                        t.t("wm.close"),
+                        tm,
+                    ))
+            }))
             .into_any_element()
     }
+
     fn formato(&self, cx: &mut Context<Self>) -> AnyElement {
         let tm = self.tema;
         let p = &self.pestanas[self.activa];
@@ -478,58 +615,48 @@ impl Vista {
             .rounded(px(14.))
             .shadow(tm.sombra_reposo())
             .gap(px(2.))
-            .overflow_x_scroll();
-        for (id, texto, activo) in [
-            ("bold", "B", e.formato.negrita),
-            ("italic", "I", e.formato.cursiva),
-            ("underline", "U", e.formato.subrayado),
-            ("strike", "S̶", e.formato.tachado),
-            ("list", "", false),
-            ("number", "", false),
-            ("left", "", false),
-            ("center", "", false),
-            ("right", "", false),
+            .flex_wrap();
+        let alineacion = e
+            .documento
+            .nota()
+            .and_then(|n| n.bloques.get(e.documento.texto().linea_de(e.cursor())))
+            .and_then(|b| match b {
+                crate::editor::nota::Bloque::Texto { alineacion, .. } => Some(*alineacion),
+                _ => None,
+            });
+        use crate::editor::nota::Alineacion;
+        for (id, svg, activo) in [
+            ("bold", "negrita", e.formato.negrita),
+            ("italic", "cursiva", e.formato.cursiva),
+            ("underline", "subrayado", e.formato.subrayado),
+            ("strike", "tachado", e.formato.tachado),
+            ("list", "lista", false),
+            ("number", "lista-numerada", false),
+            (
+                "left",
+                "alinear-izquierda",
+                alineacion == Some(Alineacion::Izquierda),
+            ),
+            (
+                "center",
+                "alinear-centro",
+                alineacion == Some(Alineacion::Centro),
+            ),
+            (
+                "right",
+                "alinear-derecha",
+                alineacion == Some(Alineacion::Derecha),
+            ),
         ] {
             if ["list", "left"].contains(&id) {
-                fila = fila.child(div().w(px(1.)).h(px(18.)).mx(px(6.)).bg(tm.div));
+                fila = fila.child(div().flex_none().w(px(1.)).h(px(18.)).mx(px(4.)).bg(tm.div));
             }
-            let alineacion = e
-                .documento
-                .nota()
-                .and_then(|n| n.bloques.get(e.documento.texto().linea_de(e.cursor())))
-                .and_then(|b| match b {
-                    crate::editor::nota::Bloque::Texto { alineacion, .. } => Some(*alineacion),
-                    _ => None,
-                });
-            let activo = activo
-                || matches!(
-                    (id, alineacion),
-                    ("left", Some(crate::editor::nota::Alineacion::Izquierda))
-                        | ("center", Some(crate::editor::nota::Alineacion::Centro))
-                        | ("right", Some(crate::editor::nota::Alineacion::Derecha))
-                );
-            let mut control = boton_estado(&tm, id, texto, activo)
-                .h(px(30.))
-                .min_w(px(30.))
-                .px(px(9.))
-                .py_0()
+            let control = control_tactil(&tm, div().id(id))
+                .flex_none()
                 .rounded(px(10.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(!activo, |d| d.opacity(0.75));
-            if ["list", "number", "left", "center", "right"].contains(&id) {
-                control = control.child(icono(id, 14., if activo { tm.on_accent } else { tm.tx }));
-            }
-            if id == "bold" {
-                control = control.font_weight(FontWeight::BOLD);
-            }
-            if id == "italic" {
-                control = control.italic();
-            }
-            if id == "underline" {
-                control = control.underline();
-            }
+                .when(activo, |d| d.bg(tm.blue))
+                .hover(move |s| if activo { s.opacity(0.9) } else { s.bg(tm.hov) })
+                .child(icono(svg, 16., if activo { tm.on_accent } else { tm.tx }));
             fila = fila.child(control.on_click(cx.listener(move |this, _, w, cx| {
                 let editor = &this.pestanas[this.activa].editor;
                 editor.update(cx, |e, cx| {
@@ -544,38 +671,39 @@ impl Vista {
         }
         if e.imagen_seleccionada.is_some() {
             for (id, etiqueta) in [
-                ("original", self.textos.t("imagen.original")),
-                ("fit", self.textos.t("imagen.ajustar")),
-                ("left", "⇤".into()),
-                ("center", "↔".into()),
-                ("right", "⇥".into()),
-                ("delete", "×".into()),
+                ("original", "imagen.original"),
+                ("fit", "imagen.ajustar"),
+                ("left", "imagen.izquierda"),
+                ("center", "imagen.centro"),
+                ("right", "imagen.derecha"),
+                ("delete", "imagen.quitar"),
             ] {
                 fila = fila.child(
-                    boton(&tm, SharedString::from(format!("imagen-{id}")), etiqueta).on_click(
-                        cx.listener(move |this, _, _, cx| {
+                    control_tactil(&tm, div().id((ElementId::from("imagen"), id)))
+                        .flex_none()
+                        .rounded(px(10.))
+                        .px(px(8.))
+                        .text_size(px(13.))
+                        .hover(move |s| s.bg(tm.hov))
+                        .child(self.textos.t(etiqueta))
+                        .on_click(cx.listener(move |this, _, _, cx| {
                             this.pestanas[this.activa]
                                 .editor
                                 .update(cx, |e, cx| e.imagen_accion(id, cx))
-                        }),
-                    ),
+                        })),
                 );
             }
         }
         fila = fila.child(div().w(px(1.)).h(px(18.)).mx(px(6.)).bg(tm.div));
-        for (id, etiqueta) in [("color", "A"), ("background", "H")] {
+        for (id, svg) in [("color", "tamano-texto"), ("background", "resaltador")] {
             fila = fila.child(
-                boton(&tm, id, "")
-                    .size(px(30.))
-                    .opacity(0.75)
-                    .p_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
+                control_tactil(&tm, div().id(id))
+                    .rounded(px(10.))
+                    .hover(move |s| s.bg(tm.hov))
                     .child(
                         div()
-                            .text_size(px(14.))
-                            .font_weight(FontWeight::BOLD)
+                            .flex()
+                            .items_center()
                             .when(id == "color", |d| d.border_b_2().border_color(tm.blue))
                             .when(id == "background", |d| {
                                 // Negro y no `tm.tx`: en oscuro `tx` es blanco y sobre
@@ -586,7 +714,11 @@ impl Vista {
                                     .bg(tm.yellow)
                                     .text_color(black())
                             })
-                            .child(etiqueta),
+                            .child(icono(
+                                svg,
+                                16.,
+                                if id == "background" { black() } else { tm.tx },
+                            )),
                     )
                     .on_click(cx.listener(move |this, _, w, cx| {
                         let editor = &this.pestanas[this.activa].editor;
@@ -608,13 +740,10 @@ impl Vista {
         }
         fila.child(div().w(px(1.)).h(px(18.)).mx(px(6.)).bg(tm.div))
             .child(
-                boton(&tm, "clear", "")
-                    .size(px(30.))
-                    .p_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(icono("clear", 14., tm.tx))
+                control_tactil(&tm, div().id("clear"))
+                    .rounded(px(10.))
+                    .hover(move |s| s.bg(tm.hov))
+                    .child(icono("limpieza", 14., tm.tx))
                     .on_click(cx.listener(|this, _, w, cx| {
                         let editor = &this.pestanas[this.activa].editor;
                         editor.update(cx, |e, cx| e.dar_formato("clear", None, cx));
@@ -708,7 +837,7 @@ impl Vista {
                         .flex()
                         .items_center()
                         .gap(px(6.))
-                        .child(icono("lineas", 12., tm.tx2))
+                        .child(icono("lista", 12., tm.tx2))
                         .child(format!(
                             "{lineas} {}",
                             self.textos.elegir(
@@ -723,7 +852,7 @@ impl Vista {
                         .flex()
                         .items_center()
                         .gap(px(6.))
-                        .child(icono("palabras", 12., tm.tx2))
+                        .child(icono("documento-texto", 12., tm.tx2))
                         .child(format!(
                             "{palabras} {}",
                             self.textos.elegir(
@@ -818,7 +947,8 @@ impl Vista {
         }
         barra
             .child(
-                boton(&tm, "zoom-menos", "−")
+                boton(&tm, "zoom-menos", "")
+                    .child(icono("menos", 14., tm.tx))
                     .on_click(cx.listener(|this, _, w, cx| this.accion("zoom-out", w, cx))),
             )
             .child(
@@ -826,7 +956,8 @@ impl Vista {
                     .on_click(cx.listener(|this, _, w, cx| this.accion("zoom-reset", w, cx))),
             )
             .child(
-                boton(&tm, "zoom-mas", "+")
+                boton(&tm, "zoom-mas", "")
+                    .child(icono("mas", 14., tm.tx))
                     .on_click(cx.listener(|this, _, w, cx| this.accion("zoom-in", w, cx))),
             )
             .into_any_element()
@@ -959,17 +1090,7 @@ impl Vista {
             )
             .into_any_element()
     }
-}
-impl Render for Vista {
-    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.pestanas.is_empty() {
-            self.nueva_nota(w, cx);
-        }
-        let tema = Tema::para_ventana(&self.estado.theme, w);
-        if tema.oscuro != self.tema.oscuro {
-            self.tema = tema;
-            self.aplicar_ajustes(cx);
-        }
+    fn contenido_editor(&self, amplia: bool, cx: &mut Context<Self>) -> AnyElement {
         let tm = self.tema;
         let nota = self.pestanas[self.activa]
             .editor
@@ -977,22 +1098,21 @@ impl Render for Vista {
             .documento
             .nota()
             .is_some();
+        let lista = self.lista_compacta && !amplia && !self.ajustes;
         let mut detalle = div()
             .flex_1()
             .min_w_0()
             .h_full()
             .flex()
             .flex_col()
-            .child(self.barra(f32::from(w.viewport_size().width) > 900., cx));
-        if self
-            .pestanas
-            .iter()
-            .any(|p| matches!(p.origen, Origen::Archivo { .. }))
-        {
+            .child(self.barra(amplia, lista, cx));
+        if !self.ajustes && self.pestanas.len() > 1 {
             detalle = detalle.child(self.pestanas(cx));
         }
         if self.ajustes {
             detalle = detalle.child(div().flex_1().min_h_0().child(self.pagina_ajustes(cx)));
+        } else if lista {
+            detalle = detalle.child(self.lista_notas(false, cx));
         } else {
             if self.busqueda_visible {
                 detalle = detalle.child(self.barra_busqueda(cx));
@@ -1005,9 +1125,8 @@ impl Render for Vista {
                         .items_center()
                         .gap(px(8.))
                         .pb(px(10.))
-                        .child(self.formato(cx))
-                        .child(div().flex_1())
-                        .child(self.boton_icono("borrar-nota", "borrar-nota", cx)),
+                        .child(div().flex_1().min_w_0().child(self.formato(cx)))
+                        .child(self.boton_icono("borrar-nota", "papelera", "notas.borrar", cx)),
                 );
             }
             let mut hoja = div()
@@ -1043,17 +1162,45 @@ impl Render for Vista {
                 detalle = detalle.child(self.estado_editor(cx));
             }
         }
-        let contenido = div()
+        div()
             .size_full()
             .flex()
             .gap(px(12.))
             .px(px(12.))
             .pb(px(12.))
             .when(
-                !self.estado.settings.lista_oculta && f32::from(w.viewport_size().width) > 900.,
-                |d| d.child(self.lista_notas(cx)),
+                amplia
+                    && !self.ajustes
+                    && (!self.estado.settings.lista_oculta || self.lista_compacta),
+                |d| d.child(self.lista_notas(true, cx)),
             )
-            .child(detalle);
+            .child(detalle)
+            .into_any_element()
+    }
+}
+impl Render for Vista {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.pestanas.is_empty() {
+            self.nueva_nota(w, cx);
+        }
+        if self.dibujo.is_none() {
+            let tema = Tema::para_ventana(&self.estado.theme, w);
+            if tema.oscuro != self.tema.oscuro {
+                self.tema = tema;
+                self.aplicar_ajustes(cx);
+            }
+        }
+        let tm = self.tema;
+        let amplia = w.viewport_size().width >= ANCHO_LISTA_LATERAL;
+        if self.amplia && !amplia && self.foco_lista.contains_focused(w, cx) {
+            self.lista_compacta = true;
+        }
+        self.amplia = amplia;
+        let contenido = if self.dibujo.is_some() {
+            self.pagina_dibujo(w.viewport_size(), cx)
+        } else {
+            self.contenido_editor(amplia, cx)
+        };
         let mut capas = Vec::new();
         if let Some(t) = &self.toast {
             capas.push(toast::pintar(t, &tm).into_any_element());
@@ -1078,10 +1225,17 @@ impl Render for Vista {
                     .border_color(tm.brd)
                     .overflow_hidden()
             })
-            .child(self.barra_ventana(cx))
+            .children(
+                self.dibujo
+                    .is_none()
+                    .then(|| self.barra_ventana(w.is_maximized(), cx)),
+            )
             .child(div().flex_1().min_h_0().child(contenido))
             .children(capas)
-            .children((!w.is_maximized() && !w.is_fullscreen()).then(asas_ventana))
+            .children(
+                (self.dibujo.is_none() && !w.is_maximized() && !w.is_fullscreen())
+                    .then(asas_ventana),
+            )
             .id("raiz")
             .track_focus(&self.foco)
             .capture_key_down(cx.listener(Self::teclado))
@@ -1091,6 +1245,9 @@ impl Render for Vista {
                 }
             }))
             .on_drop::<ExternalPaths>(cx.listener(|this, rutas: &ExternalPaths, w, cx| {
+                if this.dibujo.is_some() {
+                    return;
+                }
                 let id = this.pestanas[this.activa].id;
                 for ruta in rutas.paths() {
                     if crate::imagenes::es_imagen(ruta)

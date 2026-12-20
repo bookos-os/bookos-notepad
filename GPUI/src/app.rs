@@ -1,6 +1,7 @@
 mod ajustes;
 mod archivos;
 mod buscar;
+mod dibujo;
 mod interfaz;
 
 use crate::dialogo::Dialogo;
@@ -26,6 +27,8 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+const ANCHO_LISTA_LATERAL: Pixels = px(960.);
+
 enum Origen {
     Nota(PathBuf),
     Archivo {
@@ -43,6 +46,29 @@ impl Origen {
         }
     }
 }
+enum Arrastre {
+    EnEspera { inicio: Pixels, offset: Pixels },
+    Desplazando { inicio: Pixels, offset: Pixels },
+}
+
+impl Arrastre {
+    fn desplazar(&mut self, posicion: Pixels, maximo: Pixels) -> Option<Pixels> {
+        let (inicio, offset) = match *self {
+            Self::EnEspera { inicio, offset } if (posicion - inicio).abs() >= px(8.) => {
+                *self = Self::Desplazando { inicio, offset };
+                (inicio, offset)
+            }
+            Self::Desplazando { inicio, offset } => (inicio, offset),
+            Self::EnEspera { .. } => return None,
+        };
+        Some((offset + posicion - inicio).clamp(-maximo, px(0.)))
+    }
+
+    fn permite_click(arrastre: &Option<Self>, evento: &ClickEvent) -> bool {
+        evento.is_keyboard() || !matches!(arrastre, Some(Self::Desplazando { .. }))
+    }
+}
+
 enum Guardado {
     Nuevo,
     Pendiente,
@@ -88,6 +114,15 @@ pub struct Vista {
     mayusculas: bool,
     coincidencia: Option<usize>,
     ajustes: bool,
+    lista_compacta: bool,
+    amplia: bool,
+    foco_lista: FocusHandle,
+    scroll_notas: ScrollHandle,
+    arrastre_lista: Option<Arrastre>,
+    scroll_pestanas: ScrollHandle,
+    arrastre_pestanas: Option<Arrastre>,
+    dibujo: Option<dibujo::Dibujo>,
+    entrando_en_pantalla_dibujo: bool,
     paleta: bool,
     captura: Option<&'static str>,
     dialogo: Option<Dialogo>,
@@ -108,11 +143,21 @@ impl Vista {
     ) -> Self {
         let (persistencia, estado) = Persistencia::cargar();
         let textos = Textos::cargar(&estado.settings.ui_lang);
+        w.set_window_title(&textos.t("app.title"));
         let buscador = cx.new(|cx| Entrada::new("", textos.t("notas.buscar"), cx));
         let buscar = cx.new(|cx| Entrada::new("", textos.elegir("Buscar…", "Find…"), cx));
         let reemplazo = cx.new(|cx| Entrada::new("", textos.elegir("Reemplazar…", "Replace…"), cx));
         let subs = vec![
             cx.observe_window_appearance(w, |this, w, cx| this.recargar_tema(w, cx)),
+            cx.observe_window_bounds(w, |this, w, _| {
+                if this.entrando_en_pantalla_dibujo && w.is_fullscreen() {
+                    this.entrando_en_pantalla_dibujo = false;
+                    // El compositor puede confirmar la entrada después de cancelar el lienzo.
+                    if this.dibujo.is_none() {
+                        w.toggle_fullscreen();
+                    }
+                }
+            }),
             cx.observe_window_activation(w, |this, w, cx| {
                 if w.is_window_active() {
                     this.recargar_tema(w, cx);
@@ -149,6 +194,15 @@ impl Vista {
             mayusculas: false,
             coincidencia: None,
             ajustes: false,
+            lista_compacta: false,
+            amplia: w.viewport_size().width >= ANCHO_LISTA_LATERAL,
+            foco_lista: cx.focus_handle(),
+            scroll_notas: ScrollHandle::new(),
+            arrastre_lista: None,
+            scroll_pestanas: ScrollHandle::new(),
+            arrastre_pestanas: None,
+            dibujo: None,
+            entrando_en_pantalla_dibujo: false,
             paleta: false,
             captura: None,
             dialogo: None,
@@ -269,7 +323,8 @@ impl Vista {
         cx: &mut Context<Self>,
     ) {
         // Una nota inicial vacía no debe crear una pestaña sobrante al abrir archivos.
-        if self.pestanas.len() == 1
+        if self.dibujo.is_none()
+            && self.pestanas.len() == 1
             && self.pestanas[0]
                 .editor
                 .read(cx)
@@ -345,11 +400,15 @@ impl Vista {
     }
     fn activar(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
         self.activa = i;
+        self.scroll_pestanas.scroll_to_item(i);
         self.ajustes = false;
+        self.lista_compacta = false;
         let id = self.pestanas[i].id;
         self.mru.retain(|p| *p != id);
         self.mru.push(id);
-        w.focus(&self.pestanas[i].editor.focus_handle(cx), cx);
+        if self.dibujo.is_none() {
+            w.focus(&self.pestanas[i].editor.focus_handle(cx), cx);
+        }
         self.actualizar_busqueda(cx);
         self.actualizar_previa(cx);
         cx.notify();
@@ -509,6 +568,51 @@ impl Vista {
             w.prevent_default();
             return;
         }
+        if e.keystroke.key == "tab"
+            && !e.keystroke.modifiers.control
+            && !e.keystroke.modifiers.platform
+            && !e.keystroke.modifiers.alt
+            && (e.keystroke.modifiers.shift
+                || !self.pestanas[self.activa]
+                    .editor
+                    .focus_handle(cx)
+                    .is_focused(w))
+        {
+            if e.keystroke.modifiers.shift {
+                w.focus_prev(cx);
+            } else {
+                w.focus_next(cx);
+            }
+            cx.stop_propagation();
+            w.prevent_default();
+            return;
+        }
+        if self.dibujo.is_some() {
+            if e.keystroke.key == "escape" {
+                self.cancelar_dibujo(true, w, cx);
+            } else if atajos::ACCIONES.iter().any(|a| {
+                a.id == "undo"
+                    && atajos::coincide(atajos::tecla(a, &self.estado.settings.shortcuts), &combo)
+            }) {
+                self.deshacer_trazo(w, cx);
+            } else if atajos::ACCIONES.iter().any(|a| {
+                matches!(a.id, "redo" | "redo-alt")
+                    && atajos::coincide(atajos::tecla(a, &self.estado.settings.shortcuts), &combo)
+            }) {
+                self.rehacer_trazo(w, cx);
+            } else {
+                return;
+            }
+            cx.stop_propagation();
+            w.prevent_default();
+            return;
+        }
+        if e.keystroke.key == "escape" && (self.ajustes || self.lista_compacta) {
+            self.activar(self.activa, w, cx);
+            cx.stop_propagation();
+            w.prevent_default();
+            return;
+        }
         if e.keystroke.key == "escape" {
             self.busqueda_visible = false;
             self.reemplazo_visible = false;
@@ -594,6 +698,9 @@ impl Vista {
                     self.mru_ciclo = self.mru.iter().rev().copied().collect();
                     self.mru_cursor = 0;
                 }
+                if self.mru_ciclo.is_empty() {
+                    return;
+                }
                 self.mru_cursor = (self.mru_cursor + 1) % self.mru_ciclo.len();
                 if let Some(i) = self.indice(self.mru_ciclo[self.mru_cursor]) {
                     self.activar(i, w, cx);
@@ -610,11 +717,20 @@ impl Vista {
             ),
             "preview" => self.alternar_previa(cx),
             "settings" => {
-                self.ajustes = !self.ajustes;
-                w.focus(&self.foco, cx);
-                cx.notify();
+                if self.ajustes {
+                    self.activar(self.activa, w, cx);
+                } else {
+                    self.ajustes = true;
+                    self.lista_compacta = false;
+                    w.focus(&self.foco, cx);
+                    cx.notify();
+                }
             }
-            "fullscreen" => w.toggle_fullscreen(),
+            "draw" => self.abrir_dibujo(w, cx),
+            "fullscreen" => {
+                self.entrando_en_pantalla_dibujo = false;
+                w.toggle_fullscreen();
+            }
             "shortcuts" => {
                 self.paleta = !self.paleta;
                 w.focus(&self.foco, cx);
@@ -629,6 +745,9 @@ impl Vista {
                 e.seleccion = 0..e.texto().len();
                 cx.notify();
             }),
+            "find" if self.lista_compacta && !self.amplia => {
+                w.focus(&self.buscador.focus_handle(cx), cx);
+            }
             "find" | "replace" => {
                 self.busqueda_visible = true;
                 self.reemplazo_visible = id == "replace";

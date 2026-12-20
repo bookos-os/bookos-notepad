@@ -131,7 +131,12 @@ impl Vista {
                     .items_center()
                     .child(campo(self.buscar.clone()))
                     .child(
-                        super::interfaz::boton_estado(&tm, "mayusculas", "Aa", self.mayusculas)
+                        super::interfaz::boton_estado(&tm, "mayusculas", "", self.mayusculas)
+                            .child(bookos_ui::icono(
+                                "mayusculas",
+                                16.,
+                                if self.mayusculas { tm.on_accent } else { tm.tx },
+                            ))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.mayusculas = !this.mayusculas;
                                 this.actualizar_busqueda(cx);
@@ -152,20 +157,28 @@ impl Vista {
                             .child(contador),
                     )
                     .child(
-                        super::interfaz::boton(&tm, "anterior", "↑")
+                        super::interfaz::control_tactil(&tm, div().id("anterior"))
+                            .rounded(px(10.))
+                            .hover(move |s| s.bg(tm.hov))
+                            .child(bookos_ui::icono("flecha-arriba", 16., tm.tx))
                             .on_click(cx.listener(|this, _, w, cx| this.siguiente(true, w, cx))),
                     )
                     .child(
-                        super::interfaz::boton(&tm, "siguiente", "↓")
+                        super::interfaz::control_tactil(&tm, div().id("siguiente"))
+                            .rounded(px(10.))
+                            .hover(move |s| s.bg(tm.hov))
+                            .child(bookos_ui::icono("flecha-abajo", 16., tm.tx))
                             .on_click(cx.listener(|this, _, w, cx| this.siguiente(false, w, cx))),
                     )
                     .child(
-                        super::interfaz::boton(&tm, "cerrar-busqueda", "×").on_click(cx.listener(
-                            |this, _, _, cx| {
+                        super::interfaz::control_tactil(&tm, div().id("cerrar-busqueda"))
+                            .rounded(px(10.))
+                            .hover(move |s| s.bg(tm.hov))
+                            .child(bookos_ui::icono("cerrar", 16., tm.tx))
+                            .on_click(cx.listener(|this, _, _, cx| {
                                 this.busqueda_visible = false;
                                 this.actualizar_busqueda(cx);
-                            },
-                        )),
+                            })),
                     ),
             )
             .when(self.reemplazo_visible, |d| {

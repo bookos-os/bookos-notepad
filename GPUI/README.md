@@ -9,6 +9,8 @@ El estado se comparte con Tauri en `~/.config/bookos-notepad/state.json`.
 Las notas se guardan en `~/.local/share/bookos-notepad/notas/*.html` (se respetan las variables XDG).
 Un estado JSON ilegible se protege contra sobrescrituras; corrígelo o apártalo con la app cerrada.
 Ctrl+N: nota; Ctrl+T: archivo; Ctrl+O/S: abrir/guardar; Ctrl+F/H: buscar/reemplazar.
+En una nota, «Dibujar» (Ctrl+Mayús+D) abre un lienzo a pantalla completa para el dedo, el ratón o el teclado. Elige color y grosor en la barra inferior. «Insertar dibujo» lo incorpora a la nota como SVG. «Cancelar» o Esc vuelve al editor tras confirmar si hay trazos.
+En ventanas estrechas, el botón de lista abre las notas y «Volver» recupera el editor.
 Ctrl+P: vista previa; Ctrl+,: ajustes; Ctrl+/: personalizar atajos; F11: pantalla completa.
 El selector necesita `bookos-explorer`; HTML y URL se abren con `xdg-open` en el navegador.
 El bloqueo de anuncios se ha retirado de GPUI y Tauri; los ajustes antiguos no activan ningún filtro.

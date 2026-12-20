@@ -499,6 +499,15 @@ impl Editor {
         }
     }
     pub fn insertar_imagen(&mut self, fuente: Arc<str>, cx: &mut Context<Self>) {
+        self.insertar_imagen_con_ancho(fuente, None, cx);
+    }
+
+    pub fn insertar_imagen_con_ancho(
+        &mut self,
+        fuente: Arc<str>,
+        ancho: Option<f32>,
+        cx: &mut Context<Self>,
+    ) {
         let pos = self.cursor();
         self.modificar_nota(
             |n| {
@@ -507,7 +516,7 @@ impl Editor {
                     i + 1,
                     Bloque::Imagen {
                         fuente,
-                        ancho: None,
+                        ancho,
                         alineacion: Alineacion::Izquierda,
                     },
                 );
@@ -775,6 +784,7 @@ impl Render for Editor {
             .size_full()
             .relative()
             .track_focus(&self.foco)
+            .tab_index(0)
             .cursor(CursorStyle::IBeam)
             .on_key_down(cx.listener(Self::teclado))
             .on_mouse_down(

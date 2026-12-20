@@ -80,6 +80,12 @@ pub const ACCIONES: &[Accion] = &[
         tecla: "Ctrl+/",
     },
     Accion {
+        id: "draw",
+        seccion: "Edición",
+        etiqueta: "Dibujar",
+        tecla: "Ctrl+Shift+D",
+    },
+    Accion {
         id: "bold",
         seccion: "Formato",
         etiqueta: "Negrita",

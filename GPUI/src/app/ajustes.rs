@@ -335,13 +335,17 @@ impl Vista {
                             .justify_between()
                             .items_center()
                             .child(t.t("sec.shortcuts"))
-                            .child(super::interfaz::boton(&tm, "cerrar-atajos", "×").on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.paleta = false;
-                                    this.captura = None;
-                                    cx.notify();
-                                }),
-                            )),
+                            .child(
+                                super::interfaz::control_tactil(&tm, div().id("cerrar-atajos"))
+                                    .rounded(px(10.))
+                                    .hover(move |s| s.bg(tm.hov))
+                                    .child(bookos_ui::icono("cerrar", 16., tm.tx))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.paleta = false;
+                                        this.captura = None;
+                                        cx.notify();
+                                    })),
+                            ),
                     )
                     .child(
                         div()
@@ -374,6 +378,7 @@ fn nombre_accion(id: &str) -> &str {
         "next-tab-mru" => "Last used tab",
         "prev-tab" => "Previous tab",
         "preview" => "Preview",
+        "draw" => "Draw",
         "settings" => "Settings",
         "fullscreen" => "Fullscreen",
         "shortcuts" => "Keyboard shortcuts",

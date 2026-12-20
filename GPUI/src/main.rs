@@ -21,33 +21,45 @@ const APP_ID: &str = "bookos-notepad";
 
 fn iconos(ruta: &str) -> Option<&'static [u8]> {
     macro_rules! iconos {
-        ($($n:literal),*) => { match ruta {
+        ($($n:literal),* $(,)?) => { match ruta {
             $(concat!("iconos/",$n,".svg")=>Some(include_bytes!(concat!("../assets/iconos/",$n,".svg")).as_slice()),)*
             _=>None,
         }};
     }
     iconos!(
-        "borrar-nota",
-        "new-btn",
-        "settings-btn",
-        "open-btn",
-        "preview-btn",
-        "save-btn",
-        "tareas-btn",
-        "imagen-btn",
-        "lista-btn",
-        "close",
-        "maximize",
-        "minimize",
-        "list",
-        "number",
-        "left",
-        "center",
-        "right",
-        "clear",
+        "alinear-centro",
+        "alinear-derecha",
+        "alinear-izquierda",
+        "buscar",
         "caracteres",
-        "lineas",
-        "palabras"
+        "carpeta-abierta",
+        "cerrar",
+        "chevron-izquierda",
+        "cursiva",
+        "deshacer",
+        "documento-texto",
+        "editar",
+        "engranaje",
+        "flecha-abajo",
+        "flecha-arriba",
+        "foto-mas",
+        "guardar",
+        "limpieza",
+        "lista",
+        "lista-numerada",
+        "lista-tareas",
+        "mas",
+        "mayusculas",
+        "menos",
+        "negrita",
+        "ojo",
+        "papelera",
+        "pincel",
+        "rehacer",
+        "resaltador",
+        "subrayado",
+        "tachado",
+        "tamano-texto",
     )
 }
 fn rutas_cli(args: impl Iterator<Item = String>) -> Vec<PathBuf> {

@@ -149,6 +149,7 @@ impl Vista {
                         }
                         this.notas = notas;
                         if abrir_reciente
+                            && this.dibujo.is_none()
                             && this.pestanas.len() == 1
                             && !this.pestanas[0].sucia
                             && this.pestanas[0]
@@ -393,7 +394,10 @@ impl Vista {
         self.sesion(cx);
         self.actualizar_previa(cx);
     }
-    pub(super) fn pedir_salir(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn pedir_salir(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.confirmar_salida_dibujo(w, cx) {
+            return false;
+        }
         for i in 0..self.pestanas.len() {
             if matches!(self.pestanas[i].origen, Origen::Nota(_)) && self.pestanas[i].sucia {
                 self.guardar_indice(i, false, cx);
@@ -408,7 +412,7 @@ impl Vista {
         }
     }
     pub(super) fn comprobar_disco(&mut self, cx: &mut Context<Self>) {
-        if self.dialogo.is_some() || self.pestanas.is_empty() {
+        if self.dialogo.is_some() || self.dibujo.is_some() || self.pestanas.is_empty() {
             return;
         }
         let p = &mut self.pestanas[self.activa];
