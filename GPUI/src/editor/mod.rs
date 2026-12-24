@@ -1,6 +1,6 @@
 pub mod buscar;
 mod deshacer;
-mod fila;
+pub(crate) mod fila;
 pub mod nota;
 pub mod texto;
 

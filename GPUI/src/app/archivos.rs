@@ -63,6 +63,42 @@ impl Vista {
         })
         .detach();
     }
+    pub(super) fn importar_html(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let p = &self.pestanas[self.activa];
+        let Some(ruta) = p.origen.ruta() else { return };
+        if notas::es_documento(ruta) {
+            return;
+        }
+        if p.sucia {
+            self.avisar(
+                self.textos.elegir(
+                    "Guarda el archivo antes de añadirlo a la biblioteca",
+                    "Save the file before adding it to the library",
+                ),
+                true,
+                cx,
+            );
+            return;
+        }
+        let ruta = ruta.to_path_buf();
+        let trabajo = cx
+            .background_executor()
+            .spawn(async move { notas::importar(&ruta) });
+        cx.spawn_in(w, async move |this, cx| {
+            let resultado = trabajo.await;
+            if let Err(e) = this.update_in(cx, |this, w, cx| match resultado {
+                Ok(copia) => {
+                    this.cargar_notas(false, w, cx);
+                    this.abrir_ruta(copia, None, w, cx);
+                }
+                Err(e) => this.avisar(e, true, cx),
+            }) {
+                eprintln!("bookos-notepad: importación cancelada al cerrar: {e}");
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn abrir_ruta(
         &mut self,
         ruta: PathBuf,
@@ -185,6 +221,10 @@ impl Vista {
             self.activar(i, w, cx);
             return;
         }
+        if notas::es_documento(&n.ruta) {
+            self.abrir_ruta(n.ruta.clone(), None, w, cx);
+            return;
+        }
         let texto = Texto::nuevo(n.nota.plano());
         self.agregar(
             Documento::Nota {
@@ -242,6 +282,12 @@ impl Vista {
                             .unwrap_or_default();
                         cx.notify();
                     });
+                    if !matches!(
+                        self.pestanas[i].editor.read(cx).extension.as_str(),
+                        "html" | "htm"
+                    ) {
+                        self.pestanas[i].lectura_html = None;
+                    }
                     self.pestanas[i].sucia = false;
                     self.pestanas[i].guardado = Guardado::Listo;
                     self.sesion(cx);
@@ -459,6 +505,13 @@ impl Vista {
                 self.pestanas[i].editor.update(cx, |e, cx| {
                     e.cargar(Documento::Texto(Texto::nuevo(a.texto)), cx)
                 });
+                let p = &mut self.pestanas[i];
+                if p.lectura_html.is_some() {
+                    p.lectura_html = Some(crate::vista_previa::html::Html::nueva(
+                        p.editor.read(cx).texto(),
+                        &cx.svg_renderer(),
+                    ));
+                }
                 if let Origen::Archivo {
                     codificacion,
                     eol,
@@ -485,7 +538,7 @@ impl Vista {
         match dialogo {
             Dialogo::Borrar(ruta) => {
                 match if ruta.exists() {
-                    notas::borrar_en(&estado::carpeta_notas(), &ruta)
+                    notas::borrar(&ruta)
                 } else {
                     Ok(())
                 } {

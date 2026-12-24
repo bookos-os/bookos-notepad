@@ -433,7 +433,7 @@ function renderTabs() {
     el.innerHTML = `
       <span class="tab-dot"></span>
       <span class="tab-name">${escapeHtml(t.name)}</span>
-      <button class="tab-close" title="Cerrar" aria-label="Cerrar pestaña"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>`;
+      <button class="tab-close" title="Cerrar" aria-label="Cerrar pestaña"><svg viewBox="0 0 24 24" fill="none"><g transform="translate(-1.620 -1.620) scale(1.135)"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g></svg></button>`;
     el.addEventListener('mousedown', (e) => {
       if (e.button === 1) { e.preventDefault(); closeTab(t.id); return; }
       if (e.target.closest('.tab-close')) return;
@@ -1532,7 +1532,7 @@ function ensurePaletteDom() {
     <div class="sc-backdrop"></div>
     <div class="sc-card" role="dialog" aria-modal="true" aria-label="Atajos">
       <div class="sc-head">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><circle cx="10.2" cy="10.2" r="7.2" fill="none" stroke="currentColor" stroke-width="2.8"></circle><path d="M16 16l4.8 4.8" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"></path></svg>
         <input class="sc-search" id="sc-search" placeholder="Buscar atajo… (acción o tecla)" autocomplete="off" spellcheck="false">
         <button class="sc-close" id="sc-close" title="Cerrar (Esc)">×</button>
       </div>
@@ -1722,7 +1722,7 @@ function ensureFindBar() {
       <button id="find-case" class="find-btn" title="Distinguir mayúsculas">Aa</button>
       <button id="find-regex" class="find-btn" title="Expresión regular">.*</button>
       <span id="find-count" class="find-count"></span>
-      <button id="find-close" class="find-btn" title="Cerrar (Esc)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6l12 12"/></svg></button>
+      <button id="find-close" class="find-btn" title="Cerrar (Esc)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><g transform="translate(-1.620 -1.620) scale(1.135)"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g></svg></button>
     </div>
     <div class="find-row find-replace-row">
       <input id="replace-input" type="text" placeholder="Reemplazar con" autocomplete="off" spellcheck="false">
@@ -2450,9 +2450,9 @@ function accionesImagen(img) {
     ['derecha', () => { img.style.marginLeft = 'auto'; img.style.marginRight = '0'; }]
   ];
   const trazos = {
-    izquierda: 'M3 5h18M3 10h10M3 15h18M3 20h10',
-    centro: 'M3 5h18M7 10h10M3 15h18M7 20h10',
-    derecha: 'M3 5h18M11 10h10M3 15h18M11 20h10'
+    izquierda: '<g transform="translate(-1.620 -1.620) scale(1.135)"><path d="M4 6.500h16M4 11h10M4 15.500h16M4 20h10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>',
+    centro: '<g transform="translate(-1.620 -1.620) scale(1.135)"><path d="M4 6.500h16M7 11h10M4 15.500h16M7 20h10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>',
+    derecha: '<g transform="translate(-1.620 -1.620) scale(1.135)"><path d="M4 6.500h16M10 11h10M4 15.500h16M10 20h10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>'
   };
   for (const [nombre, aplicar] of acciones) {
     const boton = document.createElement('button');
@@ -2461,7 +2461,7 @@ function accionesImagen(img) {
     boton.title = tr('imagen.' + nombre);
     boton.setAttribute('aria-label', boton.title);
     if (trazos[nombre]) {
-      boton.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="${trazos[nombre]}"/></svg>`;
+      boton.innerHTML = `<svg viewBox="0 0 24 24" fill="none">${trazos[nombre]}</svg>`;
       const alineacion = img.style.marginLeft === 'auto' ? (img.style.marginRight === 'auto' ? 'centro' : 'derecha') : 'izquierda';
       boton.setAttribute('aria-pressed', nombre === alineacion ? 'true' : 'false');
     } else boton.textContent = boton.title;

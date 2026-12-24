@@ -1,3 +1,5 @@
+pub(crate) mod html;
+
 use crate::{estado::Ajustes, markdown, textos::Textos};
 use bookos_ui::{
     Tema,
@@ -32,12 +34,14 @@ pub fn normalizar(raw: &str) -> String {
 }
 pub struct VistaPrevia {
     tema: Tema,
+    pub preferencia_tema: String,
     textos: Textos,
     pub ajustes: Ajustes,
     pub documento: String,
     pub extension: String,
     bloques: Vec<markdown::Bloque>,
     svg: Option<Arc<Image>>,
+    html: Option<html::Html>,
     url: Entity<Entrada>,
     foco: FocusHandle,
     padre: WeakEntity<crate::app::Vista>,
@@ -50,6 +54,7 @@ impl VistaPrevia {
         documento: String,
         extension: String,
         ajustes: Ajustes,
+        preferencia_tema: String,
         padre: WeakEntity<crate::app::Vista>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -59,13 +64,15 @@ impl VistaPrevia {
             this.abrir(cx)
         });
         let mut this = Self {
-            tema: Tema::para_ventana("auto", window),
+            tema: Tema::para_ventana(&preferencia_tema, window),
+            preferencia_tema,
             textos: Textos::cargar(&ajustes.ui_lang),
             ajustes,
             documento: String::new(),
             extension: String::new(),
             bloques: Vec::new(),
             svg: None,
+            html: None,
             url,
             foco: cx.focus_handle(),
             padre,
@@ -81,6 +88,8 @@ impl VistaPrevia {
         self.documento = documento;
         self.extension = extension;
         self.bloques = markdown::parsear(&self.documento);
+        self.html = matches!(self.extension.as_str(), "html" | "htm")
+            .then(|| html::Html::nueva(&self.documento, &cx.svg_renderer()));
         self.svg = (self.extension == "svg").then(|| {
             Arc::new(Image::from_bytes(
                 ImageFormat::Svg,
@@ -190,12 +199,7 @@ impl Drop for VistaPrevia {
 }
 impl Render for VistaPrevia {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let preferencia = self
-            .padre
-            .upgrade()
-            .map(|p| p.read(cx).estado.theme.clone())
-            .unwrap_or_else(|| "auto".into());
-        self.tema = Tema::para_ventana(&preferencia, window);
+        self.tema = Tema::para_ventana(&self.preferencia_tema, window);
         self.textos = Textos::cargar(&self.ajustes.ui_lang);
         let tm = self.tema;
         let textos = self.textos;
@@ -260,7 +264,28 @@ impl Render for VistaPrevia {
                     .child(self.url.clone()),
             );
         }
-        let cuerpo = if self.modo() == "md" {
+        let cuerpo = if self.modo() == "html"
+            && let Some(html) = &self.html
+        {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .child(html.pintar(tm, window.viewport_size().width))
+                .child(
+                    div().flex().justify_end().px(px(10.)).py(px(6.)).child(
+                        controles::boton(
+                            &tm,
+                            "navegador",
+                            textos.elegir("Abrir en el navegador", "Open in browser"),
+                            EstiloBoton::Secundario,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.abrir(cx))),
+                    ),
+                )
+                .into_any_element()
+        } else if self.modo() == "md" {
             div()
                 .id("markdown")
                 .flex_1()

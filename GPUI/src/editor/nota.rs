@@ -7,6 +7,7 @@ pub struct Formato {
     pub tachado: bool,
     pub color: Option<String>,
     pub fondo: Option<String>,
+    pub tamano: Option<f32>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tramo {

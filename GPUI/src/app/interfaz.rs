@@ -4,6 +4,8 @@ use bookos_ui::{
     icono,
 };
 
+const ANCHO_PANEL_NOTAS: Pixels = px(264.);
+
 pub(super) fn control_tactil(tm: &Tema, control: Stateful<Div>) -> Stateful<Div> {
     let tm = *tm;
     control
@@ -162,18 +164,20 @@ impl Vista {
     ) -> Stateful<Div> {
         let tm = self.tema;
         let texto = self.textos.t(etiqueta);
-        let es_regreso = id == "volver";
+        let con_etiqueta = matches!(id, "volver" | "importar-html");
         pista(
             control_tactil(&tm, div().id(id))
                 .h(px(44.))
-                .when(es_regreso, |d| d.px(px(8.)).gap(px(4.)).text_size(px(13.)))
-                .when(!es_regreso, |d| d.w(px(44.)))
+                .when(con_etiqueta, |d| {
+                    d.px(px(8.)).gap(px(4.)).text_size(px(13.))
+                })
+                .when(!con_etiqueta, |d| d.w(px(44.)))
                 .flex_none()
                 .rounded(px(12.))
                 .bg(tm.card)
                 .hover(move |s| s.bg(tm.hov))
                 .child(icono(svg, 18., tm.tx))
-                .when(es_regreso, |d| d.child(texto.clone()))
+                .when(con_etiqueta, |d| d.child(texto.clone()))
                 .on_click(
                     cx.listener(move |this, evento: &ClickEvent, w, cx| match id {
                         "alternar-lista" => {
@@ -210,9 +214,13 @@ impl Vista {
                             editor.update(cx, |e, cx| e.bloque_formato("tasks", cx));
                             w.focus(&editor.focus_handle(cx), cx);
                         }
+                        "importar-html" => this.importar_html(w, cx),
                         "borrar-nota" => {
-                            if let Origen::Nota(ruta) = &this.pestanas[this.activa].origen {
-                                this.dialogo = Some(Dialogo::Borrar(ruta.clone()));
+                            let origen = &this.pestanas[this.activa].origen;
+                            if let Some(ruta) = origen.ruta()
+                                && (matches!(origen, Origen::Nota(_)) || notas::es_documento(ruta))
+                            {
+                                this.dialogo = Some(Dialogo::Borrar(ruta.to_path_buf()));
                                 cx.notify();
                             }
                         }
@@ -286,9 +294,47 @@ impl Vista {
                             .on_click(cx.listener(|this, _, w, cx| this.abrir_dibujo(w, cx))),
                     );
             } else {
-                acciones = acciones
-                    .child(self.boton_icono("save", "guardar", "tb.save", cx))
-                    .child(self.boton_icono("preview", "ojo", "tb.preview", cx));
+                acciones = acciones.child(self.boton_icono("save", "guardar", "tb.save", cx));
+                if self.es_archivo_html(cx) {
+                    if self.pestanas[self.activa]
+                        .origen
+                        .ruta()
+                        .is_some_and(notas::es_documento)
+                    {
+                        acciones = acciones.child(self.boton_icono(
+                            "borrar-nota",
+                            "papelera",
+                            "biblioteca.borrar",
+                            cx,
+                        ));
+                    } else {
+                        acciones = acciones.child(self.boton_icono(
+                            "importar-html",
+                            "biblioteca",
+                            "biblioteca.importar",
+                            cx,
+                        ));
+                    }
+                    let leyendo = self.pestanas[self.activa].lectura_html.is_some();
+                    acciones = acciones.child(
+                        control_tactil(&tm, div().id("alternar-html"))
+                            .rounded(px(12.))
+                            .bg(tm.card)
+                            .px(px(8.))
+                            .gap(px(6.))
+                            .text_size(px(13.))
+                            .hover(move |s| s.bg(tm.hov))
+                            .child(icono(if leyendo { "codigo" } else { "ojo" }, 16., tm.tx))
+                            .child(if leyendo {
+                                t.elegir("Ver código", "View source")
+                            } else {
+                                t.elegir("Ver documento", "View document")
+                            })
+                            .on_click(cx.listener(|this, _, w, cx| this.accion("preview", w, cx))),
+                    );
+                } else {
+                    acciones = acciones.child(self.boton_icono("preview", "ojo", "tb.preview", cx));
+                }
             }
         }
         acciones = acciones
@@ -422,7 +468,7 @@ impl Vista {
         div()
             .id("notas")
             .track_focus(&self.foco_lista)
-            .when(amplia, |d| d.w(px(264.)).h_full().flex_none())
+            .when(amplia, |d| d.w(ANCHO_PANEL_NOTAS).h_full().flex_none())
             .when(!amplia, |d| d.flex_1().min_h_0())
             .p(px(8.))
             .pt(px(10.))
@@ -967,6 +1013,14 @@ impl Vista {
         let t = self.textos;
         let d = self.dialogo.as_ref().expect("diálogo visible");
         let (titulo, mensaje, si) = match d {
+            Dialogo::Borrar(ruta) if notas::es_documento(ruta) => (
+                t.t("biblioteca.borrar"),
+                t.elegir(
+                    "Se eliminará la copia guardada en Notas.",
+                    "The copy stored in Notepad will be deleted.",
+                ),
+                t.t("notas.borrar.si"),
+            ),
             Dialogo::Borrar(_) => (
                 t.t("notas.borrar.titulo"),
                 t.elegir(
@@ -1090,7 +1144,7 @@ impl Vista {
             )
             .into_any_element()
     }
-    fn contenido_editor(&self, amplia: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn contenido_editor(&self, amplia: bool, ancho: Pixels, cx: &mut Context<Self>) -> AnyElement {
         let tm = self.tema;
         let nota = self.pestanas[self.activa]
             .editor
@@ -1099,6 +1153,9 @@ impl Vista {
             .nota()
             .is_some();
         let lista = self.lista_compacta && !amplia && !self.ajustes;
+        let panel =
+            amplia && !self.ajustes && (!self.estado.settings.lista_oculta || self.lista_compacta);
+        let margen = px(12.);
         let mut detalle = div()
             .flex_1()
             .min_w_0()
@@ -1141,14 +1198,27 @@ impl Vista {
             if nota {
                 hoja = hoja.child(self.cabecera_nota(cx));
             }
-            detalle = detalle.child(
-                hoja.child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .child(self.pestanas[self.activa].editor.clone()),
-                ),
-            );
+            let pestana = &self.pestanas[self.activa];
+            let cuerpo = if let Some(html) = &pestana.lectura_html {
+                let ancho_lectura = ancho
+                    - margen * 2.
+                    - if panel {
+                        ANCHO_PANEL_NOTAS + margen
+                    } else {
+                        px(0.)
+                    };
+                html.pintar(tm, ancho_lectura)
+            } else {
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    // Limitar la medida de lectura evita líneas demasiado largas al maximizar.
+                    .when(nota, |d| d.max_w(px(760.)).mx_auto())
+                    .child(pestana.editor.clone())
+                    .into_any_element()
+            };
+            detalle = detalle.child(hoja.child(cuerpo));
             if let Some(error) = &self.pestanas[self.activa].editor.read(cx).error_imagen {
                 detalle = detalle.child(
                     div()
@@ -1158,22 +1228,17 @@ impl Vista {
                         .child(error.clone()),
                 );
             }
-            if self.estado.settings.show_status {
+            if self.estado.settings.show_status && pestana.lectura_html.is_none() {
                 detalle = detalle.child(self.estado_editor(cx));
             }
         }
         div()
             .size_full()
             .flex()
-            .gap(px(12.))
-            .px(px(12.))
-            .pb(px(12.))
-            .when(
-                amplia
-                    && !self.ajustes
-                    && (!self.estado.settings.lista_oculta || self.lista_compacta),
-                |d| d.child(self.lista_notas(true, cx)),
-            )
+            .gap(margen)
+            .px(margen)
+            .pb(margen)
+            .when(panel, |d| d.child(self.lista_notas(true, cx)))
             .child(detalle)
             .into_any_element()
     }
@@ -1199,7 +1264,8 @@ impl Render for Vista {
         let contenido = if self.dibujo.is_some() {
             self.pagina_dibujo(w.viewport_size(), cx)
         } else {
-            self.contenido_editor(amplia, cx)
+            let borde = if w.is_fullscreen() { px(0.) } else { px(2.) };
+            self.contenido_editor(amplia, w.viewport_size().width - borde, cx)
         };
         let mut capas = Vec::new();
         if let Some(t) = &self.toast {

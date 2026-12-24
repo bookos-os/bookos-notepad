@@ -83,6 +83,7 @@ enum Continuacion {
 struct Pestana {
     id: usize,
     editor: Entity<Editor>,
+    lectura_html: Option<crate::vista_previa::html::Html>,
     origen: Origen,
     sucia: bool,
     generacion: u64,
@@ -356,6 +357,12 @@ impl Vista {
             }),
             cx.observe(&editor, |_, _, cx| cx.notify()),
         ];
+        let lectura_html = {
+            let e = editor.read(cx);
+            (matches!(origen, Origen::Archivo { .. })
+                && matches!(e.extension.as_str(), "html" | "htm"))
+            .then(|| crate::vista_previa::html::Html::nueva(e.texto(), &cx.svg_renderer()))
+        };
         let guardado = if origen.ruta().is_some_and(std::path::Path::exists) {
             Guardado::Listo
         } else {
@@ -364,6 +371,7 @@ impl Vista {
         self.pestanas.push(Pestana {
             id,
             editor,
+            lectura_html,
             origen,
             sucia: false,
             generacion: 0,
@@ -407,7 +415,12 @@ impl Vista {
         self.mru.retain(|p| *p != id);
         self.mru.push(id);
         if self.dibujo.is_none() {
-            w.focus(&self.pestanas[i].editor.focus_handle(cx), cx);
+            let foco = if self.pestanas[i].lectura_html.is_some() {
+                self.foco.clone()
+            } else {
+                self.pestanas[i].editor.focus_handle(cx)
+            };
+            w.focus(&foco, cx);
         }
         self.actualizar_busqueda(cx);
         self.actualizar_previa(cx);
@@ -496,9 +509,11 @@ impl Vista {
                     .unwrap_or_else(|| e.texto().into());
                 let ext = e.extension.clone();
                 let ajustes = this.estado.settings.clone();
+                let preferencia = this.estado.theme.clone();
                 if handle
                     .update(cx, |p, _, cx| {
                         p.ajustes = ajustes;
+                        p.preferencia_tema = preferencia;
                         p.actualizar(texto, ext, cx);
                     })
                     .is_err()
@@ -511,9 +526,22 @@ impl Vista {
         })
         .detach();
     }
+    fn es_archivo_html(&self, cx: &App) -> bool {
+        let p = &self.pestanas[self.activa];
+        matches!(p.origen, Origen::Archivo { .. })
+            && matches!(p.editor.read(cx).extension.as_str(), "html" | "htm")
+    }
     fn alternar_previa(&mut self, cx: &mut Context<Self>) {
         if let Some(handle) = self.previa.take()
             && handle.update(cx, |_, w, _| w.remove_window()).is_ok()
+        {
+            return;
+        }
+        self.abrir_previa(cx);
+    }
+    fn abrir_previa(&mut self, cx: &mut Context<Self>) {
+        if let Some(handle) = self.previa
+            && handle.update(cx, |_, w, _| w.activate_window()).is_ok()
         {
             return;
         }
@@ -525,6 +553,7 @@ impl Vista {
             .unwrap_or_else(|| e.texto().into());
         let ext = e.extension.clone();
         let ajustes = self.estado.settings.clone();
+        let preferencia = self.estado.theme.clone();
         let padre = cx.weak_entity();
         let opciones = bookos_ui::ventana::opciones(
             crate::APP_ID,
@@ -533,7 +562,7 @@ impl Vista {
             cx,
         );
         match cx.open_window(opciones, move |w, cx| {
-            cx.new(|cx| VistaPrevia::nueva(texto, ext, ajustes, padre, w, cx))
+            cx.new(|cx| VistaPrevia::nueva(texto, ext, ajustes, preferencia, padre, w, cx))
         }) {
             Ok(h) => self.previa = Some(h),
             Err(e) => self.avisar(format!("No se pudo abrir la vista previa: {e}"), true, cx),
@@ -715,6 +744,18 @@ impl Vista {
                 w,
                 cx,
             ),
+            "preview" if self.es_archivo_html(cx) => {
+                let p = &mut self.pestanas[self.activa];
+                p.lectura_html = if p.lectura_html.is_some() {
+                    None
+                } else {
+                    Some(crate::vista_previa::html::Html::nueva(
+                        p.editor.read(cx).texto(),
+                        &cx.svg_renderer(),
+                    ))
+                };
+                self.activar(self.activa, w, cx);
+            }
             "preview" => self.alternar_previa(cx),
             "settings" => {
                 if self.ajustes {
@@ -749,6 +790,7 @@ impl Vista {
                 w.focus(&self.buscador.focus_handle(cx), cx);
             }
             "find" | "replace" => {
+                self.pestanas[self.activa].lectura_html = None;
                 self.busqueda_visible = true;
                 self.reemplazo_visible = id == "replace";
                 w.focus(&self.buscar.focus_handle(cx), cx);

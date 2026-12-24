@@ -12,9 +12,9 @@ Ctrl+N: nota; Ctrl+T: archivo; Ctrl+O/S: abrir/guardar; Ctrl+F/H: buscar/reempla
 En una nota, «Dibujar» (Ctrl+Mayús+D) abre un lienzo a pantalla completa para el dedo, el ratón o el teclado. Elige color y grosor en la barra inferior. «Insertar dibujo» lo incorpora a la nota como SVG. «Cancelar» o Esc vuelve al editor tras confirmar si hay trazos.
 En ventanas estrechas, el botón de lista abre las notas y «Volver» recupera el editor.
 Ctrl+P: vista previa; Ctrl+,: ajustes; Ctrl+/: personalizar atajos; F11: pantalla completa.
-El selector necesita `bookos-explorer`; HTML y URL se abren con `xdg-open` en el navegador.
+El selector necesita `bookos-explorer`. Los archivos HTML se abren con formato en la pestaña principal. «Ver código» o Ctrl+P alterna entre lectura y edición del código fuente. «Añadir a Notas» guarda una copia HTML en la biblioteca con su formato. La papelera elimina esa copia desde la app.
 El bloqueo de anuncios se ha retirado de GPUI y Tauri; los ajustes antiguos no activan ningún filtro.
-GPUI abre HTML y URL en el navegador; los modos de YouTube y mpv siguen en la versión Tauri.
+GPUI abre las URL en el navegador; los modos de YouTube y mpv siguen en la versión Tauri.
 Las actualizaciones se gestionan con BookOS Settings, sin consultas HTTP propias a GitHub.
 Desde `GPUI`, `bash empaquetar.sh` genera el RPM en `../../Build/bookos-notepad/`.
 Para otra salida: `BOOKOS_SALIDA_RPM=/tmp/notepad-rpm bash empaquetar.sh`.

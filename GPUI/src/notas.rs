@@ -10,15 +10,32 @@ pub struct NotaDisco {
     pub fecha: SystemTime,
 }
 pub fn listar() -> Result<Vec<NotaDisco>, String> {
-    listar_en(&estado::carpeta_notas())
+    let carpeta = estado::carpeta_notas();
+    let mut notas = listar_en(&carpeta)?;
+    let documentos = carpeta.join("documentos");
+    if documentos.is_dir() {
+        notas.extend(listar_carpeta(&documentos, true)?);
+    }
+    notas.sort_by_key(|n| std::cmp::Reverse(n.fecha));
+    Ok(notas)
 }
 pub fn listar_en(carpeta: &Path) -> Result<Vec<NotaDisco>, String> {
     fs::create_dir_all(carpeta).map_err(|e| e.to_string())?;
+    listar_carpeta(carpeta, false)
+}
+
+fn listar_carpeta(carpeta: &Path, documentos: bool) -> Result<Vec<NotaDisco>, String> {
     let mut notas = Vec::new();
     for entrada in fs::read_dir(carpeta).map_err(|e| e.to_string())? {
         let entrada = entrada.map_err(|e| e.to_string())?;
         let ruta = entrada.path();
-        if ruta.extension().is_some_and(|s| s == "html") {
+        if entrada.file_type().map_err(|e| e.to_string())?.is_file()
+            && if documentos {
+                es_html(&ruta)
+            } else {
+                ruta.extension().is_some_and(|s| s == "html")
+            }
+        {
             let bytes = fs::read(&ruta).map_err(|e| e.to_string())?;
             let fecha = entrada
                 .metadata()
@@ -34,6 +51,62 @@ pub fn listar_en(carpeta: &Path) -> Result<Vec<NotaDisco>, String> {
     notas.sort_by_key(|n| std::cmp::Reverse(n.fecha));
     Ok(notas)
 }
+pub fn es_html(ruta: &Path) -> bool {
+    ruta.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm"))
+}
+
+pub fn es_documento(ruta: &Path) -> bool {
+    let carpeta = estado::carpeta_notas().join("documentos");
+    es_html(ruta)
+        && ruta.parent().is_some_and(|padre| {
+            padre == carpeta || carpeta.canonicalize().is_ok_and(|canon| padre == canon)
+        })
+}
+
+pub fn importar(ruta: &Path) -> Result<PathBuf, String> {
+    importar_en(&estado::carpeta_notas().join("documentos"), ruta)
+}
+
+fn importar_en(carpeta: &Path, ruta: &Path) -> Result<PathBuf, String> {
+    if !es_html(ruta) {
+        return Err("Selecciona un archivo HTML".into());
+    }
+    let bytes = fs::read(ruta).map_err(|e| e.to_string())?;
+    fs::create_dir_all(carpeta).map_err(|e| e.to_string())?;
+    let carpeta = carpeta.canonicalize().map_err(|e| e.to_string())?;
+    let nombre = ruta.file_name().ok_or("El documento necesita un nombre")?;
+    let destino = carpeta.join(nombre);
+    if fs::read(&destino).is_ok_and(|actual| actual == bytes) {
+        return Ok(destino);
+    }
+    let destino = if destino.exists() {
+        // Si hay otro documento con el mismo nombre, se conservan las dos copias.
+        let base = ruta
+            .file_stem()
+            .ok_or("El documento necesita un nombre")?
+            .to_string_lossy();
+        let sello = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
+            .as_nanos();
+        carpeta.join(format!("{base}-{sello}.html"))
+    } else {
+        destino
+    };
+    crate::archivos::escribir_bytes(&destino, &bytes)?;
+    Ok(destino)
+}
+
+pub fn borrar(ruta: &Path) -> Result<(), String> {
+    if es_documento(ruta) {
+        let carpeta = estado::carpeta_notas().join("documentos");
+        borrar_en(&carpeta.canonicalize().map_err(|e| e.to_string())?, ruta)
+    } else {
+        borrar_en(&estado::carpeta_notas(), ruta)
+    }
+}
+
 pub fn nombre_nuevo() -> PathBuf {
     let mut numero = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -66,7 +139,7 @@ pub fn borrar_en(carpeta: &Path, ruta: &Path) -> Result<(), String> {
         || ruta
             .components()
             .any(|c| matches!(c, std::path::Component::ParentDir))
-        || ruta.extension().is_none_or(|s| s != "html")
+        || !es_html(ruta)
     {
         return Err("La ruta no está directamente en la carpeta de notas".into());
     }
@@ -96,6 +169,23 @@ mod pruebas {
 #[cfg(test)]
 mod pruebas_disco {
     use super::*;
+    #[test]
+    fn importar_y_borrar_html_preserva_el_original() {
+        let raiz = std::env::temp_dir().join(format!("notepad-importar-{}", std::process::id()));
+        fs::create_dir_all(&raiz).expect("directorio para el documento original");
+        let carpeta = raiz.join("documentos");
+        let original = raiz.join("guia.HTM");
+        let html = b"<style>h1 {color:blue}</style><h1>Guia</h1>";
+        fs::write(&original, html).expect("original disponible");
+        let copia = importar_en(&carpeta, &original).expect("copia gestionada");
+        assert_eq!(fs::read(&copia).expect("copia legible"), html);
+        assert_eq!(importar_en(&carpeta, &original).expect("reimportar"), copia);
+        assert_eq!(listar_carpeta(&carpeta, true).expect("biblioteca").len(), 1);
+        borrar_en(&carpeta, &copia).expect("eliminar solo la copia");
+        assert_eq!(fs::read(original).expect("original intacto"), html);
+        fs::remove_dir_all(raiz).expect("limpiar el directorio de prueba");
+    }
+
     #[test]
     fn guardar_y_listar_ida_y_vuelta() {
         let carpeta = std::env::temp_dir().join(format!("notepad-notas-{}", std::process::id()));

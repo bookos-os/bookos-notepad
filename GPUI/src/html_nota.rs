@@ -67,6 +67,9 @@ fn estilo(attrs: &[(String, String)], clave: &str) -> Option<String> {
         .find(|(k, _)| k.trim() == clave)
         .map(|(_, v)| v.trim().into())
 }
+pub(crate) fn estilo_tag(tag: &str, clave: &str) -> Option<String> {
+    estilo(&atributos(tag), clave)
+}
 fn alineacion(attrs: &[(String, String)]) -> Alineacion {
     match estilo(attrs, "text-align").as_deref() {
         Some("center") => Alineacion::Centro,
@@ -75,6 +78,14 @@ fn alineacion(attrs: &[(String, String)]) -> Alineacion {
     }
 }
 pub fn leer(html: &str) -> Nota {
+    leer_documento(html, false)
+}
+
+pub fn leer_previa(html: &str) -> Nota {
+    leer_documento(html, true)
+}
+
+fn leer_documento(html: &str, previa: bool) -> Nota {
     let mut bloques = Vec::new();
     let mut actual = Bloque::vacio();
     let mut pila: Vec<(String, Formato)> = Vec::new();
@@ -93,7 +104,7 @@ pub fn leer(html: &str) -> Nota {
             let fin = html[cursor..].find('<').map_or(html.len(), |i| cursor + i);
             let texto = entidades(&html[cursor..fin]);
             if oculto == 0
-                && !(cerrado && texto.trim().is_empty())
+                && !((cerrado || previa && actual.texto().is_empty()) && texto.trim().is_empty())
                 && let Bloque::Texto {
                     texto: contenido,
                     tramos,
@@ -146,7 +157,7 @@ pub fn leer(html: &str) -> Nota {
             .unwrap_or("")
             .trim_end_matches('/')
             .to_lowercase();
-        if nombre == "script" || nombre == "style" {
+        if matches!(nombre.as_str(), "script" | "style" | "head") {
             if cierre {
                 oculto = oculto.saturating_sub(1);
             } else {
@@ -160,8 +171,12 @@ pub fn leer(html: &str) -> Nota {
         let attrs = atributos(tag);
         if cierre {
             match nombre.as_str() {
-                "div" | "p" | "li" | "h1" | "h2" | "h3" | "blockquote" => {
+                "div" | "p" | "li" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" => {
                     volcar(&mut actual, &mut bloques, !cerrado);
+                    cerrado = true;
+                }
+                "td" | "th" if previa => {
+                    volcar(&mut actual, &mut bloques, false);
                     cerrado = true;
                 }
                 "ul" | "ol" => {
@@ -176,7 +191,7 @@ pub fn leer(html: &str) -> Nota {
             continue;
         }
         match nombre.as_str() {
-            "div" | "p" | "li" | "h1" | "h2" | "h3" | "blockquote" => {
+            "div" | "p" | "li" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" => {
                 volcar(&mut actual, &mut bloques, false);
                 cerrado = false;
                 if let Bloque::Texto {
@@ -247,13 +262,39 @@ pub fn leer(html: &str) -> Nota {
         if matches!(
             nombre.as_str(),
             "b" | "strong" | "i" | "em" | "u" | "s" | "strike" | "del" | "span" | "font"
-        ) {
+        ) || previa
+            && matches!(
+                nombre.as_str(),
+                "body"
+                    | "p"
+                    | "div"
+                    | "li"
+                    | "blockquote"
+                    | "td"
+                    | "th"
+                    | "h1"
+                    | "h2"
+                    | "h3"
+                    | "h4"
+                    | "h5"
+                    | "h6"
+            )
+        {
             pila.push((nombre.clone(), formato.clone()));
             match nombre.as_str() {
                 "b" | "strong" => formato.negrita = true,
                 "i" | "em" => formato.cursiva = true,
                 "u" => formato.subrayado = true,
                 "s" | "strike" | "del" => formato.tachado = true,
+                "h1" | "h2" | "h3" | "h4" | "h5" | "h6" if previa => {
+                    formato.negrita = true;
+                    formato.tamano = Some(match nombre.as_str() {
+                        "h1" => 28.,
+                        "h2" => 22.,
+                        _ => 18.,
+                    });
+                }
+                "th" if previa => formato.negrita = true,
                 _ => {}
             }
             if let Some(c) =
@@ -263,6 +304,17 @@ pub fn leer(html: &str) -> Nota {
             }
             if let Some(c) = estilo(&attrs, "background-color") {
                 formato.fondo = Some(c);
+            }
+            if previa
+                && let Some(valor) = estilo(&attrs, "font-size")
+                && let Some((numero, factor)) = valor
+                    .strip_suffix("px")
+                    .map(|v| (v, 1.))
+                    .or_else(|| valor.strip_suffix("pt").map(|v| (v, 4. / 3.)))
+                && let Ok(numero) = numero.parse::<f32>()
+                && numero.is_finite()
+            {
+                formato.tamano = Some((numero * factor).clamp(11., 48.));
             }
             if estilo(&attrs, "font-weight").is_some_and(|v| v == "bold" || v == "700") {
                 formato.negrita = true;
